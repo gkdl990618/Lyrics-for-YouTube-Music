@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "YTM 5줄 가사",
-  "version": "1.5.0",
+  "name": "Lyrics for YouTube Music",
+  "short_name": "YTM Lyrics",
+  "version": "1.5.1",
   "description": "YouTube Music 웹에서 지난 2줄 · 현재 1줄 · 다음 2줄 싱크 가사, 재생바·컨트롤, 재생목록을 보여주고, 가사가 없으면 AI(Gemini)가 직접 가사를 만듭니다. PIP 창 지원.",
   "permissions": [
     "storage"
@@ -43,7 +44,7 @@
     }
   ],
   "action": {
-    "default_title": "5줄 가사 보이기/숨기기",
+    "default_title": "가사 패널 보이기/숨기기",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

@@ -1,4 +1,4 @@
-// YTM 5줄 가사 - 설정 페이지
+// Lyrics for YouTube Music - 설정 페이지
 const $ = (id) => document.getElementById(id);
 const msg = (text, cls) => { $('msg').textContent = text; $('msg').className = cls || ''; };
 

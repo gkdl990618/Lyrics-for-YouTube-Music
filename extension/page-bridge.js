@@ -1,5 +1,5 @@
 /*
- * YTM 5줄 가사 - 페이지 브리지 (YouTube Music 페이지 안에서 실행, world: MAIN)
+ * Lyrics for YouTube Music - 페이지 브리지 (YouTube Music 페이지 안에서 실행, world: MAIN)
  * YouTube Music 자체 기능(반복·볼륨·음소거·재생목록)을 호출하고 결과를 content script에 돌려줌.
  * 참고: Pear Desktop(구 th-ch/youtube-music)이 사용하는 방식과 같음
  *   ytmusic-player-bar.getState().queue.repeatMode / onRepeatButtonClick() / updateVolume() / onVolumeClick()

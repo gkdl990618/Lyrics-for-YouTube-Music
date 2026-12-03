@@ -1,5 +1,5 @@
 /*
- * YTM 5줄 가사 - 공통 로직 (content script와 background가 같이 사용)
+ * Lyrics for YouTube Music - 공통 로직 (content script와 background가 같이 사용)
  * - LRC 파싱, 현재 줄 찾기, 5줄 창 계산, 제목/아티스트 정리, 검색 결과 선택
  */
 (function (root) {

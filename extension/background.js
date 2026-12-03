@@ -1,12 +1,12 @@
 /*
- * YTM 5줄 가사 - background (service worker)
+ * Lyrics for YouTube Music - background (service worker)
  * LRCLIB(https://lrclib.net)에서 싱크 가사를 찾아 content script에 돌려줌
  */
 importScripts('lyrics-core.js');
 const C = self.YTM5Core;
 
 const API = 'https://lrclib.net/api';
-const HEADERS = { 'Lrclib-Client': 'YTM-5Line-Lyrics/1.0 (personal use)' };
+const HEADERS = { 'Lrclib-Client': 'Lyrics-for-YouTube-Music/1.5 (personal use)' };
 const MAX_CALLS = 10;
 const GOOD_DIFF = 3;   // 재생 시간 차이 3초 이내면 바로 확정
 const MAX_DIFF = 12;   // 12초 넘게 차이 나면 다른 버전으로 보고 버림

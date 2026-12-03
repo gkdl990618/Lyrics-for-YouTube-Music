@@ -1,9 +1,9 @@
-# YTM 5줄 가사
+# Lyrics for YouTube Music
 
 YouTube Music 웹(music.youtube.com)에서 **지난 2줄 · 현재 1줄 · 다음 2줄** 싱크 가사를 보여주는 크롬 확장 프로그램입니다.
 앨범커버 색 배경, 재생 컨트롤, 재생목록, 크롬 밖에 띄우는 PIP 창, 가사가 없을 때 AI(Google Gemini)로 가사·싱크 만들기를 지원합니다.
 
-- 버전: 1.5.0
+- 버전: 1.5.1
 - 지원 브라우저: Chrome · Edge · Whale (116 이상)
 - 개인용 프로젝트입니다. YouTube Music 공식 기능이 아니며, YouTube Music 화면 구조가 바뀌면 일부 기능이 멈출 수 있습니다.
 
@@ -15,7 +15,7 @@ YouTube Music 웹(music.youtube.com)에서 **지난 2줄 · 현재 1줄 · 다�
 4. **압축해제된 확장 프로그램을 로드합니다**를 누르고 **`extension` 폴더**를 선택합니다 (`manifest.json`이 바로 들어 있는 폴더).
 5. music.youtube.com을 열고 (이미 열려 있으면 새로고침) 노래를 재생합니다.
 
-업데이트할 때는 `extension` 폴더 내용을 새 파일로 덮어쓰고, `chrome://extensions`에서 새로고침(↻)을 누른 뒤 YouTube Music 탭을 새로고침합니다.
+업데이트할 때는 `extension` 폴더 내용을 새 파일로 덮어쓰고, `chrome://extensions`에서 새로고침(↻)을 누른 뒤 YouTube Music 탭을 새로고침합니다. 같은 폴더에 덮어쓰면 Gemini API 키와 싱크 조정값이 그대로 유지됩니다. (v1.5.0까지의 이름은 'YTM 5줄 가사'였습니다.)
 
 ## 기능
 
@@ -48,7 +48,7 @@ YouTube Music 웹(music.youtube.com)에서 **지난 2줄 · 현재 1줄 · 다�
 ## AI 가사 설정 (선택)
 
 1. [Google AI Studio API 키 페이지](https://aistudio.google.com/apikey)에서 키를 만듭니다.
-2. `chrome://extensions` → YTM 5줄 가사 → 세부정보 → **확장 프로그램 옵션**에 키를 붙여넣고 **저장 → 연결 테스트**.
+2. `chrome://extensions` → Lyrics for YouTube Music → 세부정보 → **확장 프로그램 옵션**에 키를 붙여넣고 **저장 → 연결 테스트**.
 3. 무료 등급은 하루 YouTube 영상 8시간 분량까지 쓸 수 있고, 보낸 내용(영상 주소·요청 문장)이 Google 서비스 개선에 쓰일 수 있습니다.
 4. 키는 브라우저의 확장 프로그램 저장소에만 보관되며 이 저장소(코드)에는 들어 있지 않습니다.
 

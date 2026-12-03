@@ -1,5 +1,5 @@
 /*
- * YTM 5줄 가사 - content script (music.youtube.com 에서 실행)
+ * Lyrics for YouTube Music - content script (music.youtube.com 에서 실행)
  * 재생 중인 곡을 감지 → 가사·앨범커버 색상 요청 → 재생 시간에 맞춰 5줄 표시
  * PIP 모드: 패널을 크롬 밖에서도 움직일 수 있는 별도 창(Document Picture-in-Picture)으로 이동
  */
@@ -466,7 +466,7 @@
       return;
     }
     const doc = pw.document;
-    doc.title = 'YTM 5줄 가사';
+    doc.title = 'Lyrics for YouTube Music';
     try { // 스타일 적용 (두 가지 방식 모두 시도)
       const sheet = new pw.CSSStyleSheet();
       sheet.replaceSync(cssText + PIP_EXTRA_CSS);
