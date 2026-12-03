@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>YTM 5줄 가사 - 설정</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0;
+    padding: 40px 20px;
+    font: 15px/1.6 "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Roboto, sans-serif;
+    background: #f4f4f6;
+    color: #1d1d20;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #18181b; color: #ececf0; }
+    .card { background: #232327 !important; border-color: #34343a !important; }
+    input { background: #18181b !important; color: #ececf0 !important; border-color: #3a3a40 !important; }
+    .muted { color: #a1a1aa !important; }
+    code { background: #2e2e33 !important; }
+  }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .muted { color: #6b6b73; font-size: 13px; }
+  .card { background: #fff; border: 1px solid #e3e3e8; border-radius: 14px; padding: 22px 24px; margin-top: 18px; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  ol { margin: 0 0 16px; padding-left: 20px; }
+  li { margin: 4px 0; }
+  label { display: block; font-weight: 600; margin: 14px 0 6px; }
+  label.check { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+  label.check input { flex: none; width: 18px; height: 18px; }
+  .row { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid #cfcfd6; border-radius: 8px; font: inherit; background: #fff; color: inherit; }
+  button { padding: 9px 16px; border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; background: #e8e8ee; color: #1d1d20; }
+  button.primary { background: #c3002f; color: #fff; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .actions { display: flex; gap: 8px; margin-top: 18px; }
+  #msg { margin-top: 12px; font-size: 14px; min-height: 1.4em; }
+  .ok { color: #1a8a3a; } .err { color: #c3002f; }
+  code { background: #f0f0f4; padding: 1px 6px; border-radius: 5px; font-size: 13px; }
+  a { color: #c3002f; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>YTM 5줄 가사 · 설정</h1>
+  <div class="muted">가사를 찾지 못한 곡을 AI(Google Gemini)가 직접 듣고 싱크 가사를 만들 때 필요한 설정입니다.</div>
+
+  <div class="card">
+    <h2>1. Gemini API 키 발급 (무료, 1분)</h2>
+    <ol>
+      <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio의 API 키 페이지</a>를 열고 Google 계정으로 로그인</li>
+      <li><b>API 키 만들기</b> (Create API key) 버튼 클릭</li>
+      <li>만들어진 키(<code>AIza…</code>로 시작)를 복사해서 아래에 붙여넣기</li>
+    </ol>
+    <div class="muted">
+      · 무료 등급은 하루 YouTube 영상 8시간 분량까지 분석할 수 있어요 (4분 곡 약 120곡).<br>
+      · 무료 등급에서는 보낸 내용(영상 주소·요청 문장)이 Google 서비스 개선에 쓰일 수 있어요.<br>
+      · 키는 이 컴퓨터의 크롬 확장 프로그램 저장소에만 보관되고, Google 서버로만 전송됩니다.
+    </div>
+
+    <label for="key">Gemini API 키</label>
+    <div class="row">
+      <input id="key" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
+      <button id="show" type="button">보기</button>
+    </div>
+
+    <label for="model">모델 (비워 두면 자동)</label>
+    <input id="model" type="text" placeholder="gemini-flash-latest" autocomplete="off" spellcheck="false">
+    <div class="muted">자동: gemini-flash-latest → gemini-2.5-flash → gemini-flash-lite-latest 순서로, 안 되면 다음 모델을 씁니다.</div>
+
+    <label class="check"><input id="auto" type="checkbox" checked> 싱크 가사가 없으면 AI를 자동으로 실행</label>
+    <div class="muted">켜 두면 버튼을 누르지 않아도 됩니다. 가사 글이 있으면 타이밍만 맞추고, 없으면 받아 적습니다.</div>
+
+    <div class="actions">
+      <button id="save" class="primary" type="button">저장</button>
+      <button id="test" type="button">연결 테스트</button>
+    </div>
+    <div id="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. 사용 방법</h2>
+    <ol>
+      <li>가사는 ① YouTube Music 자체 싱크 가사 → ② LRCLIB 싱크 가사(가수 일치) → ③ 싱크 없는 가사 글 + AI 타이밍 → ④ AI 받아쓰기 순서로 찾습니다.</li>
+      <li>자동 실행을 끈 경우: 패널의 <b>✨ AI로 싱크 맞추기</b> / <b>✨ AI로 가사 만들기</b> 버튼을 누릅니다.</li>
+      <li>가사가 있지만 틀린 경우에는 패널 위쪽에 마우스를 올리고 <b>✨ AI</b> 버튼을 누릅니다.</li>
+      <li>보통 30초~1분 뒤 가사가 나타나고, 곡별로 저장되어 다음부터는 바로 나옵니다.</li>
+      <li>AI 가사는 틀린 부분이나 타이밍 차이가 있을 수 있어요. 타이밍은 ◀ 늦게 / 빠르게 ▶로 맞추고, 마음에 안 들면 <b>AI 가사 지우기</b>를 누르세요.</li>
+    </ol>
+  </div>
+</div>
+<script src="options.js"></script>
+</body>
+</html>

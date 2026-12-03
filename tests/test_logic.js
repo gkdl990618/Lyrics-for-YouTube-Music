@@ -1,0 +1,269 @@
+// 단위 테스트: 공통 로직 + background 검색 전략 (fetch 모의)
+const assert = require('assert');
+const fs = require('fs');
+const vm = require('vm');
+const path = require('path');
+const EXT = path.resolve(process.argv[2] || 'extension');
+const C = require(path.join(EXT, 'lyrics-core.js'));
+
+let pass = 0;
+function ok(name, fn) { try { fn(); pass++; console.log('  ✓', name); } catch (e) { console.log('  ✗', name, '\n   ', e.message); process.exitCode = 1; } }
+
+console.log('[parseLRC]');
+const LRC = `[ar:테스트]
+[offset:+500]
+[00:05.00]첫 줄
+[00:09.50][00:40.00]반복 줄
+[00:14.123]<00:14.12>단어 <00:15.00>단위
+[00:18.20]
+[00:18.90]
+[00:22:30]콜론 구분`;
+const L = C.parseLRC(LRC);
+ok('offset +500ms → 0.5초 앞당김', () => assert.strictEqual(L[0].time, 4.5));
+ok('한 줄 다중 타임스탬프', () => assert.strictEqual(L.filter(l => l.text === '반복 줄').length, 2));
+ok('단어 태그 제거', () => assert.ok(L.some(l => l.text === '단어 단위')));
+ok('연속 빈 줄 병합', () => assert.strictEqual(L.filter(l => !l.text).length, 1));
+ok('[mm:ss:xx] 형식', () => assert.ok(L.some(l => l.text === '콜론 구분' && Math.abs(l.time - 21.8) < 1e-9)));
+ok('시간순 정렬', () => assert.ok(L.every((l, i) => i === 0 || L[i - 1].time <= l.time)));
+ok('메타 태그 무시', () => assert.ok(!L.some(l => l.text.includes('테스트'))));
+ok('맨 앞 빈 줄 제거', () => assert.ok(C.parseLRC('[00:01.00]\n[00:03.00]a')[0].text === 'a'));
+
+console.log('[findIndex / windowSlots]');
+const lines = [1, 2, 3, 4, 5, 6].map(n => ({ time: n * 10, text: 'L' + n }));
+ok('첫 줄 이전 = -1', () => assert.strictEqual(C.findIndex(lines, 5), -1));
+ok('경계값 포함', () => assert.strictEqual(C.findIndex(lines, 30), 2));
+ok('마지막 이후', () => assert.strictEqual(C.findIndex(lines, 999), 5));
+ok('전주: ♪ + 다음 2줄', () => assert.deepStrictEqual(C.windowSlots(lines, -1).map(s => s.text), ['', '', '♪', 'L1', 'L2']));
+ok('중간: 2+1+2', () => assert.deepStrictEqual(C.windowSlots(lines, 3).map(s => s.text), ['L2', 'L3', 'L4', 'L5', 'L6']));
+ok('끝: 다음 줄 비움', () => assert.deepStrictEqual(C.windowSlots(lines, 5).map(s => s.text), ['L4', 'L5', 'L6', '', '']));
+ok('빈 가사 줄 → ♪', () => assert.strictEqual(C.windowSlots([{ time: 0, text: 'a' }, { time: 1, text: '' }], 1)[2].text, '♪'));
+
+console.log('[제목/아티스트 정리]');
+ok('MV 괄호 제거', () => assert.ok(C.titleVariants('Song Name (Official Music Video)', 'X').includes('Song Name')));
+ok('feat 제거', () => assert.ok(C.titleVariants('Song (feat. Someone)', 'X').includes('Song')));
+ok('따옴표 제목 추출', () => assert.ok(C.titleVariants("가수(Singer) '노래 제목' MV", '채널').includes('노래 제목')));
+ok('아티스트 - 제목', () => assert.ok(C.titleVariants('Band - Track [Lyrics]', 'Band').includes('Track')));
+ok('일반 괄호 유지', () => assert.strictEqual(C.titleVariants('Song (Acoustic)', 'X')[0], 'Song (Acoustic)'));
+ok('- Topic 제거', () => assert.strictEqual(C.cleanArtist('Band - Topic'), 'Band'));
+ok('첫 아티스트', () => assert.strictEqual(C.firstArtist('A & B, C'), 'A'));
+
+
+console.log('[앨범커버 색상 · 글자색]');
+function img(colors) { // colors: [[r,g,b,weight],...] → 40x40 RGBA
+  const N = 1600, d = new Uint8ClampedArray(N * 4); let p = 0;
+  const tot = colors.reduce((s, c) => s + c[3], 0);
+  for (const c of colors) { const cnt = Math.round(N * c[3] / tot); for (let k = 0; k < cnt && p < N; k++, p++) { d[p*4]=c[0]; d[p*4+1]=c[1]; d[p*4+2]=c[2]; d[p*4+3]=255; } }
+  return d;
+}
+const hexToRgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16));
+const R = C.PALETTE_RULES;
+let P = C.computePalette(img([[250,250,250,1]]));
+ok('흰 커버 → 검은 글씨', () => assert.strictEqual(P.fg, 'dark'));
+P = C.computePalette(img([[255,236,90,6],[255,255,255,4]]));
+ok('노랑+흰색 커버 → 검은 글씨, 모든 색 휘도 ≥ 0.22', () => { assert.strictEqual(P.fg, 'dark'); assert.ok(P.stops.every(h => C.relLum(hexToRgb(h)) >= R.DARK_MIN - 0.005)); });
+P = C.computePalette(img([[20,24,70,7],[120,30,60,3]]));
+ok('남색+자주 커버 → 흰 글씨, 모든 색 휘도 ≤ 0.16', () => { assert.strictEqual(P.fg, 'light'); assert.ok(P.stops.every(h => C.relLum(hexToRgb(h)) <= R.LIGHT_MAX + 0.005)); });
+P = C.computePalette(img([[30,80,200,7],[255,140,0,3]]));
+ok('가장 많이 나온 색이 첫 번째(커버 쪽)', () => { const c = hexToRgb(P.stops[0]); assert.ok(c[2] > c[0]); });
+ok('배경 평균 휘도 0.17 → 흰 글씨 / 0.19 → 검은 글씨 (기준 0.179)', () => {
+  const g = L => { let lo=0,hi=255; for(let k=0;k<30;k++){const m=(lo+hi)/2; if(C.relLum([m,m,m])<L) lo=m; else hi=m;} return Math.round(hi); };
+  const A = C.computePalette(img([[g(0.08),g(0.08),g(0.08),1],[g(0.26),g(0.26),g(0.26),1]]));
+  const B = C.computePalette(img([[g(0.10),g(0.10),g(0.10),1],[g(0.28),g(0.28),g(0.28),1]]));
+  assert.ok(Math.abs(A.meanL - 0.17) < 0.006 && Math.abs(B.meanL - 0.19) < 0.006, A.meanL + ' / ' + B.meanL);
+  assert.strictEqual(A.fg, 'light'); assert.strictEqual(B.fg, 'dark');
+});
+// 무작위 2000개 커버로 대비 검증
+let minLight = 99, minDark = 99, nLight = 0, nDark = 0, rnd = 12345;
+const rand = () => (rnd = (rnd * 1103515245 + 12345) % 2147483648) / 2147483648;
+for (let t = 0; t < 2000; t++) {
+  const k = 1 + Math.floor(rand() * 3), cols = [];
+  for (let j = 0; j < k; j++) cols.push([rand()*255|0, rand()*255|0, rand()*255|0, 1 + rand()*5]);
+  const pal = C.computePalette(img(cols));
+  if (pal.fg === 'light') { nLight++; minLight = Math.min(minLight, pal.minContrast); } else { nDark++; minDark = Math.min(minDark, pal.minContrast); }
+}
+ok(`무작위 2000개: 흰 글씨 ${nLight}개 최소 대비 ${minLight}:1 (≥5.0)`, () => assert.ok(minLight >= 4.95));
+ok(`무작위 2000개: 검은 글씨 ${nDark}개 최소 대비 ${minDark}:1 (≥4.5)`, () => assert.ok(minDark >= 4.5));
+ok('그라데이션 CSS 생성', () => assert.ok(C.gradientCss({ stops: ['#111111', '#222222', '#333333'] }).startsWith('linear-gradient(115deg, #111111 0%')));
+ok('작은 썸네일 주소 → 큰 이미지', () => assert.strictEqual(C.upgradeArtUrl('https://lh3.googleusercontent.com/abc=w60-h60-l90-rj'), 'https://lh3.googleusercontent.com/abc=w544-h544-l90-rj'));
+ok('이미 큰 주소는 유지', () => assert.strictEqual(C.upgradeArtUrl('https://lh3.googleusercontent.com/abc=w544-h544-l90-rj'), 'https://lh3.googleusercontent.com/abc=w544-h544-l90-rj'));
+
+
+
+console.log('[가수 이름 비교 · 가사 형식 변환]');
+ok('허각 = Huh Gak (한글↔영문)', () => assert.ok(C.artistOk('허각', '언제나', 'Huh Gak')));
+ok('허각 ≠ 김원준 / Kim Won Jun', () => assert.ok(!C.artistOk('허각', '언제나', '김원준') && !C.artistOk('허각', '언제나', 'Kim Won Jun')));
+ok('박효신 = Park Hyo Shin, 이적 = Lee Juck, 성시경 = Sung Si Kyung', () => assert.ok(C.artistOk('박효신', 'x', 'Park Hyo Shin') && C.artistOk('이적', 'x', 'Lee Juck') && C.artistOk('성시경', 'x', 'Sung Si Kyung')));
+ok('성시경 ≠ 신승훈, Coldplay ≠ The Cold War Kids', () => assert.ok(!C.artistOk('성시경', 'x', '신승훈') && !C.artistOk('Coldplay', 'Yellow', 'The Cold War Kids')));
+ok('채널명(HYBE LABELS) 영상 → 제목 속 가수 이름(BTS)으로 확인', () => assert.ok(C.artistOk('HYBE LABELS', "BTS (방탄소년단) 'Butter' Official MV", 'BTS')));
+ok('여러 가수 / 괄호 표기', () => assert.ok(C.artistOk('허각, 정은지', 'x', 'Huh Gak & Jung Eun Ji') && C.artistOk('아이유', 'x', 'IU (아이유)')));
+ok('YouTube Music 싱크 가사 → LRC (♪는 빈 줄)', () => assert.strictEqual(C.timedToLrc([{ t: 1.5, text: '하나' }, { t: 62.25, text: '♪' }]), '[00:01.50]하나\n[01:02.25]'));
+ok('가사 글 정리 (빈 줄·[Chorus] 제거)', () => assert.deepStrictEqual(C.plainLines('하나\n\n[Chorus]\n 둘 \n'), ['하나', '둘']));
+ok('AI 타이밍 + 원래 가사 글 (줄 수 같을 때만 교체)', () => {
+  assert.strictEqual(C.applyKnownText('[00:01.00]하나아\n[00:03.00]둘', ['하나', '둘']), '[00:01.00]하나\n[00:03.00]둘');
+  assert.strictEqual(C.applyKnownText('[00:01.00]하나', ['하나', '둘']), '[00:01.00]하나');
+});
+
+console.log('[AI 응답 → LRC]');
+let A = C.aiToLrc("```\n[00:02.00]첫 줄\n00:06.5 괄호 없는 형식\n[1:10] - 대시 형식\n[00:15.00]\n잡담 줄\n[09:59.00]범위 밖\n```", 120);
+ok('여러 형식 정리 + 코드블록 제거 + 범위 밖 제거', () => { assert.strictEqual(A.status, 'synced'); assert.strictEqual(A.synced, '[00:02.00]첫 줄\n[00:06.50]괄호 없는 형식\n[00:15.00]\n[01:10.00]대시 형식'); });
+ok('정리된 LRC를 다시 파싱 가능', () => assert.strictEqual(C.parseLRC(A.synced).length, 4));
+ok('INSTRUMENTAL → 연주곡', () => assert.deepStrictEqual(C.aiToLrc('INSTRUMENTAL', 100), { status: 'instrumental' }));
+ok('형식 없는 응답 → null', () => assert.strictEqual(C.aiToLrc('Sorry, I cannot help.', 100), null));
+
+// ---------- background 검색 전략 ----------
+const DB = [
+  { id: 1, trackName: 'Clean Song', artistName: 'Test Artist', albumName: 'Album A', duration: 200, syncedLyrics: '[00:01.00]a', plainLyrics: 'a' },
+  { id: 2, trackName: '노래 제목', artistName: '가수', albumName: '앨범', duration: 180, syncedLyrics: '[00:01.00]b', plainLyrics: 'b' },
+  { id: 3, trackName: 'Long Intro', artistName: 'Band', albumName: 'X', duration: 240, syncedLyrics: '[00:01.00]c', plainLyrics: 'c' },
+  { id: 4, trackName: 'Plain Only', artistName: 'Band', albumName: 'X', duration: 150, syncedLyrics: null, plainLyrics: 'p' },
+  { id: 5, trackName: 'Instr', artistName: 'Band', albumName: 'X', duration: 100, instrumental: true, syncedLyrics: null, plainLyrics: null },
+  { id: 6, trackName: '언제나', artistName: '김원준', albumName: 'K', duration: 240, syncedLyrics: '[00:10.00]김원준 가사', plainLyrics: '김원준 가사' },
+  { id: 7, trackName: '언제나', artistName: 'Huh Gak', albumName: 'H', duration: 244, syncedLyrics: null, plainLyrics: '허각 가사 첫 줄\n허각 가사 둘째 줄' },
+  { id: 9, trackName: '나를 잊지 말아요', artistName: 'Huh Gak', albumName: 'H', duration: 200, syncedLyrics: '[00:05.00]허각 싱크', plainLyrics: 'x' },
+];
+const n = s => String(s || '').toLowerCase().replace(/\s+/g, '');
+let NET_DOWN = false, CALLS = [];
+async function mockFetch(url) {
+  if (NET_DOWN) throw new TypeError('Failed to fetch');
+  const u = new URL(url); CALLS.push(u.pathname + u.search);
+  const p = Object.fromEntries(u.searchParams);
+  let res;
+  if (u.pathname === '/api/get') {
+    res = DB.find(r => n(r.trackName) === n(p.track_name) && n(r.artistName) === n(p.artist_name) && Math.abs(r.duration - +p.duration) <= 2);
+    if (!res) return { ok: false, status: 404, json: async () => ({}) };
+  } else {
+    res = DB.filter(r => (p.q ? n(p.q).includes(n(r.trackName)) : n(r.trackName).includes(n(p.track_name))) && (!p.artist_name || n(r.artistName).includes(n(p.artist_name))));
+  }
+  return { ok: true, status: 200, json: async () => res };
+}
+const listeners = [];
+let STORE = {}, OPENED = 0, GEM = { calls: [], mode: {} };
+let SENT = [];
+function sse(text) {
+  const evs = [{ candidates: [{ content: { parts: [{ text: '생각 중…', thought: true }] } }] }];
+  for (let i = 0; i < text.length; i += 7) evs.push({ candidates: [{ content: { parts: [{ text: text.slice(i, i + 7) }] } }] });
+  const all = evs.map(e => 'data: ' + JSON.stringify(e) + '\r\n\r\n').join('');
+  const bytes = new TextEncoder().encode(all);
+  let pos = 0;
+  return new ReadableStream({ pull(c) { if (pos >= bytes.length) { c.close(); return; } c.enqueue(bytes.slice(pos, pos + 23)); pos += 23; } });
+}
+async function gemFetch(url, opts) {
+  const u = new URL(url); const model = decodeURIComponent(u.pathname.split('/models/')[1].split(':')[0]);
+  const stream = u.pathname.includes(':streamGenerateContent') && u.searchParams.get('alt') === 'sse';
+  const body = JSON.parse(opts.body); const key = opts.headers['x-goog-api-key'];
+  const hasVideo = body.contents[0].parts.some(p => p.file_data);
+  const gc = body.generationConfig || {};
+  const prompt = body.contents[0].parts.map(p => p.text || '').join('');
+  GEM.calls.push({ model, stream, low: !!gc.mediaResolution, think0: !!(gc.thinkingConfig && gc.thinkingConfig.thinkingBudget === 0), hasVideo, prompt, uri: hasVideo ? body.contents[0].parts[0].file_data.file_uri : null });
+  const j = (status, obj) => ({ ok: status === 200, status, json: async () => obj });
+  if (key !== 'GOODKEY') return j(400, { error: { message: 'API key not valid. Please pass a valid API key.' } });
+  const m = GEM.mode[model];
+  if (m === 429) return j(429, { error: { message: 'Resource has been exhausted' } });
+  if (m === 404) return j(404, { error: { message: 'models/x is not found' } });
+  if (m === 'nolow' && body.generationConfig && body.generationConfig.mediaResolution) return j(400, { error: { message: 'Invalid JSON payload: unknown field media_resolution' } });
+  if (m === 'private') return j(400, { error: { message: 'The YouTube video is private or unavailable' } });
+  if (!hasVideo) return j(200, { candidates: [{ content: { parts: [{ text: 'OK' }] } }] });
+  const align = prompt.includes('Lyrics, in order');
+  const text = m === 'garbage' ? 'I cannot transcribe this.' : m === 'instr' ? 'INSTRUMENTAL'
+    : align ? '[00:02.10]첫 줄 (조금 다르게)\n[00:05.40]둘째 줄\n[00:09.80]셋째 줄\n' : '[00:01.00]가사 하나\n[00:04.00]가사 둘\n';
+  if (stream) return { ok: true, status: 200, body: sse(text), json: async () => ({}) };
+  return j(200, { candidates: [{ content: { parts: [{ text: 'thinking...', thought: true }, { text }] } }] });
+}
+const ctx = { URL, console, setTimeout, clearTimeout, AbortSignal, AbortController, TextDecoder,
+  fetch: (url, opts) => (String(url).includes('generativelanguage') ? gemFetch(url, opts) : mockFetch(url, opts)),
+  chrome: { runtime: { onMessage: { addListener: f => listeners.push(f) }, openOptionsPage: async () => { OPENED++; } },
+            storage: { local: { get: async () => STORE } }, action: { onClicked: { addListener() {} } },
+            tabs: { sendMessage: (tabId, m) => { SENT.push(m); } } } };
+ctx.self = ctx;
+ctx.importScripts = f => vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), ctx);
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(EXT, 'background.js'), 'utf8'), ctx);
+const ask = track => new Promise(r => { CALLS = []; for (const l of listeners) l({ type: 'findLyrics', track }, {}, r); });
+const askMsg = msg => new Promise(r => { GEM.calls = []; SENT = []; for (const l of listeners) l(msg, { tab: { id: 7 } }, r); });
+const T = { title: '곡', artist: '가수', duration: 120, videoId: 'abc123' };
+
+(async () => {
+  console.log('[background 검색]');
+  let r = await ask({ title: 'Clean Song', artist: 'Test Artist', album: 'Album A', duration: 200.4 });
+  ok('정확 매칭 → synced, 경고 없음, 1회 호출', () => { assert.strictEqual(r.status, 'synced'); assert.strictEqual(r.warn, ''); assert.strictEqual(CALLS.length, 1); });
+
+  r = await ask({ title: "가수(Singer) '노래 제목' MV", artist: 'SOME LABEL', album: '', duration: 181 });
+  ok('MV 제목 + 채널명 아티스트 → 찾음, 아티스트 경고 문구 없음', () => { assert.strictEqual(r.status, 'synced'); assert.strictEqual(r.meta.id, 2); assert.ok(!r.warn.includes('아티스트')); });
+
+  r = await ask({ title: 'Long Intro', artist: 'Band', album: 'X', duration: 247 });
+  ok('길이 7초 차이 → synced + 길이 경고', () => { assert.strictEqual(r.status, 'synced'); assert.ok(r.warn.includes('7초')); });
+
+  r = await ask({ title: 'Long Intro', artist: 'Band', album: 'X', duration: 280 });
+  ok('길이 40초 차이 → 버림', () => assert.notStrictEqual(r.status, 'synced'));
+
+  r = await ask({ title: 'Plain Only', artist: 'Band', album: 'X', duration: 150 });
+  ok('일반 가사만 → plain + 가사 글 전달', () => { assert.strictEqual(r.status, 'plain'); assert.strictEqual(r.plain, 'p'); });
+
+  r = await ask({ title: 'Instr', artist: 'Band', album: 'X', duration: 100 });
+  ok('연주곡 → instrumental', () => assert.strictEqual(r.status, 'instrumental'));
+
+  r = await ask({ title: 'Nothing Here', artist: 'Nobody', album: '', duration: 120 });
+  ok('없음 → notfound, 호출 10회 이하', () => { assert.strictEqual(r.status, 'notfound'); assert.ok(CALLS.length <= 10); });
+
+
+  r = await ask({ title: '언제나', artist: '허각', album: '', duration: 245 });
+  ok('허각 "언제나" → 김원준 "언제나" 싱크 가사를 쓰지 않고, 허각(Huh Gak) 가사 글을 돌려줌', () => { assert.strictEqual(r.status, 'plain'); assert.ok(r.plain.includes('허각 가사')); assert.ok(!JSON.stringify(r).includes('김원준')); });
+  r = await ask({ title: '나를 잊지 말아요', artist: '허각', album: '', duration: 200 });
+  ok('한글 가수명으로 영문 표기(Huh Gak) 싱크 가사 찾기', () => { assert.strictEqual(r.status, 'synced'); assert.strictEqual(r.meta.id, 9); });
+  r = await ask({ title: '언제나', artist: '김원준', album: '', duration: 240 });
+  ok('김원준 "언제나" → 김원준 가사', () => { assert.strictEqual(r.status, 'synced'); assert.strictEqual(r.meta.id, 6); });
+  NET_DOWN = true;
+  r = await ask({ title: 'Net Test', artist: 'X', album: '', duration: 100 });
+  ok('네트워크 오류 → error + retry', () => { assert.strictEqual(r.status, 'error'); assert.strictEqual(r.retry, true); });
+  NET_DOWN = false;
+  r = await ask({ title: 'Net Test', artist: 'X', album: '', duration: 100 });
+  ok('오류 결과는 캐시하지 않음', () => assert.ok(CALLS.length > 0));
+
+
+  console.log('[AI 가사 (Gemini) 요청]');
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('API 키 없음 → nokey + 설정 창 열기', () => { assert.strictEqual(r.status, 'nokey'); assert.strictEqual(OPENED, 1); assert.strictEqual(GEM.calls.length, 0); });
+  STORE = { geminiKey: 'BADKEY' };
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('잘못된 키 → 한 번만 시도하고 키 오류 안내', () => { assert.strictEqual(r.status, 'error'); assert.ok(r.message.includes('키가 올바르지')); assert.strictEqual(GEM.calls.length, 1); });
+  STORE = { geminiKey: 'GOODKEY' };
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('정상 → 스트리밍 요청, YouTube 주소, 저해상도 + 생각 단계 끔, 생각(thought) 부분 제외하고 LRC', () => {
+    assert.strictEqual(r.status, 'synced'); assert.strictEqual(r.synced, '[00:01.00]가사 하나\n[00:04.00]가사 둘');
+    const c = GEM.calls[0];
+    assert.ok(c.stream && c.low && c.think0); assert.strictEqual(c.uri, 'https://www.youtube.com/watch?v=abc123'); assert.strictEqual(r.model, 'gemini-flash-latest'); });
+  ok('만들어지는 대로 화면에 부분 결과 전송 (줄이 늘어날 때마다)', () => {
+    assert.strictEqual(SENT.length, 2); assert.strictEqual(SENT[0].type, 'aiPartial'); assert.strictEqual(SENT[0].synced, '[00:01.00]가사 하나'); assert.strictEqual(SENT[1].synced.split('\n').length, 2); });
+  r = await askMsg({ type: 'aiLyrics', track: T, known: ['첫 줄', '둘째 줄', '셋째 줄'], jobKey: 'k' });
+  ok('가사 글이 있으면 타이밍만 요청하고, 결과에 원래 가사 글을 덮어씀', () => {
+    assert.ok(GEM.calls[0].prompt.includes('1. 첫 줄') && GEM.calls[0].prompt.includes('Lyrics, in order'));
+    assert.strictEqual(r.mode, 'align'); assert.strictEqual(r.synced, '[00:02.10]첫 줄\n[00:05.40]둘째 줄\n[00:09.80]셋째 줄');
+    assert.strictEqual(SENT[0].total, 3); assert.strictEqual(SENT[0].jobKey, 'k'); });
+  GEM.mode = { 'gemini-flash-latest': 429 };
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('사용량 초과(429) → 다음 모델(gemini-2.5-flash)로 자동 전환', () => { assert.strictEqual(r.status, 'synced'); assert.strictEqual(r.model, 'gemini-2.5-flash'); });
+  GEM.mode = { 'gemini-flash-latest': 'nolow' };
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('빠른 설정(저해상도·생각 끔)을 모르는 모델 → 기본 설정으로 같은 모델 재시도', () => { assert.strictEqual(r.status, 'synced'); assert.strictEqual(GEM.calls.length, 2); assert.ok(!GEM.calls[1].low && !GEM.calls[1].think0); assert.strictEqual(GEM.calls[1].model, 'gemini-flash-latest'); });
+  GEM.mode = { 'gemini-flash-latest': 429, 'gemini-2.5-flash': 429, 'gemini-flash-lite-latest': 429 };
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('모든 모델 사용량 초과 → 무료 사용량 안내', () => { assert.strictEqual(r.status, 'error'); assert.ok(r.message.includes('무료 사용량')); });
+  GEM.mode = { 'gemini-flash-latest': 'private' };
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('비공개 영상 → 공개 영상만 가능 안내 (다른 모델 시도 안 함)', () => { assert.ok(r.message.includes('공개된 YouTube')); assert.strictEqual(GEM.calls.length, 1); });
+  GEM.mode = { 'gemini-flash-latest': 'instr' };
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('연주곡 응답 → instrumental', () => assert.strictEqual(r.status, 'instrumental'));
+  GEM.mode = { 'gemini-flash-latest': 'garbage' };
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('첫 모델 응답이 형식에 안 맞으면 → 다음 모델로', () => { assert.strictEqual(r.status, 'synced'); assert.strictEqual(r.model, 'gemini-2.5-flash'); });
+  GEM.mode = { 'gemini-flash-latest': 'garbage', 'gemini-2.5-flash': 'garbage', 'gemini-flash-lite-latest': 'garbage' };
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('모든 모델 응답이 형식에 안 맞으면 → 다시 시도 안내', () => { assert.strictEqual(r.status, 'error'); assert.ok(r.message.includes('읽지 못했')); });
+  STORE = { geminiKey: 'GOODKEY', geminiModel: 'my-custom-model' }; GEM.mode = {};
+  r = await askMsg({ type: 'aiLyrics', track: T });
+  ok('설정한 모델을 먼저 사용', () => assert.strictEqual(GEM.calls[0].model, 'my-custom-model'));
+  r = await askMsg({ type: 'geminiTest' });
+  ok('연결 테스트(글자만 보내는 요청) 성공', () => { assert.ok(r.ok); assert.ok(!GEM.calls[0].hasVideo); });
+  console.log(`\n${pass}개 통과${process.exitCode ? ' (실패 있음)' : ''}`);
+})();
