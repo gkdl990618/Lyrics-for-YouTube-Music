@@ -12,6 +12,8 @@ const GOOD_DIFF = 3;   // 재생 시간 차이 3초 이내면 바로 확정
 const MAX_DIFF = 12;   // 12초 넘게 차이 나면 다른 버전으로 보고 버림
 const memCache = new Map();
 
+const KO_MIN = 0.15; // 한글 제목 곡의 가사에 필요한 최소 한글 비율
+
 async function findLyrics(track) {
   const title = String(track.title || '');
   const album = String(track.album || '');
@@ -19,6 +21,7 @@ async function findLyrics(track) {
   const artist = C.cleanArtist(track.artist);
   const artist1 = C.firstArtist(artist);
   const titles = C.titleVariants(title, artist);
+  const koTitle = C.hasHangul(title);
 
   let calls = 0, okCalls = 0, netErrors = 0;
   const pool = [];
@@ -47,7 +50,13 @@ async function findLyrics(track) {
     for (const r of arr) {
       if (!r || r.id == null || seen.has(r.id)) continue;
       seen.add(r.id);
-      if (C.artistOk(artist, title, r.artistName)) pool.push(r);
+      if (!C.artistOk(artist, title, r.artistName)) continue;
+      // 한글 제목인데 가사에 한글이 거의 없음 → 영어 번역·로마자 표기본으로 보고 제외
+      if (koTitle && !r.instrumental) {
+        const hr = C.hangulRatio(r.syncedLyrics || r.plainLyrics || '');
+        if (hr >= 0 && hr < KO_MIN) continue;
+      }
+      pool.push(r);
     }
   }
   function good() {
@@ -181,6 +190,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // YouTube 영상 주소를 Gemini에 넘겨 곡 전체를 듣고 줄 단위 타임스탬프가 붙은 가사를 받음
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const DEFAULT_MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest'];
+// 생성 설정 (앞에서부터 시도). 생각 단계를 줄일수록 첫 줄이 빨리 나옴
+const GEN_CONFIGS = [
+  { mediaResolution: 'MEDIA_RESOLUTION_LOW', thinkingConfig: { thinkingLevel: 'minimal' } }, // Gemini 3.x (minimal 지원 모델)
+  { mediaResolution: 'MEDIA_RESOLUTION_LOW', thinkingConfig: { thinkingLevel: 'low' } },     // Gemini 3.x (minimal 미지원 모델)
+  { temperature: 0.2, mediaResolution: 'MEDIA_RESOLUTION_LOW', thinkingConfig: { thinkingBudget: 0 } }, // Gemini 2.5
+  { mediaResolution: 'MEDIA_RESOLUTION_LOW' },
+  {},
+];
 
 function mmss(t) {
   t = Math.round(t || 0);
@@ -315,23 +332,23 @@ async function aiLyrics(track, known, tabId, jobKey) {
       try { chrome.tabs.sendMessage(tabId, { type: 'aiPartial', jobKey, synced: out.synced, total: align ? known.length : 0 }); } catch (e) { /* 탭 닫힘 */ }
     }
   };
-  // 빠른 설정(생각 단계 끔 + 저해상도) → 모델이 거부하면 기본 설정으로 다시
-  const configs = [
-    { temperature: 0.2, mediaResolution: 'MEDIA_RESOLUTION_LOW', thinkingConfig: { thinkingBudget: 0 } },
-    { temperature: 0.2 },
-  ];
+  // 첫 줄이 빨리 나오도록 '생각' 단계를 최소로: Gemini 3 이후는 thinkingLevel, 2.5는 thinkingBudget 0.
+  // 모델이 모르는 설정이면(400) 다음 설정으로, 통한 설정은 모델별로 기억해 다음부터 바로 사용
+  const remembered = (await chrome.storage.local.get('geminiCfg')).geminiCfg || {};
   let last = { status: 0, msg: '' };
   for (const model of models) {
-    for (let ci = 0; ci < configs.length; ci++) {
+    const start = Math.max(0, Math.min(GEN_CONFIGS.length - 1, remembered[model] | 0));
+    for (let ci = start; ci < GEN_CONFIGS.length; ci++) {
       sentLines = 0;
       let r;
       try {
-        r = await geminiStream(key, model, { contents: [{ role: 'user', parts }], generationConfig: configs[ci] }, onText);
+        r = await geminiStream(key, model, { contents: [{ role: 'user', parts }], generationConfig: GEN_CONFIGS[ci] }, onText);
       } catch (e) {
         last = { status: 0, msg: e && e.name === 'AbortError' ? '응답 시간 초과' : String((e && e.message) || e) };
         break;
       }
       if (r.ok) {
+        if ((remembered[model] | 0) !== ci) { remembered[model] = ci; chrome.storage.local.set({ geminiCfg: remembered }); }
         let out = C.aiToLrc(r.text, track.duration);
         if (out && out.status === 'synced' && align) out.synced = C.applyKnownText(out.synced, known);
         if (out) return Object.assign(out, { model, mode: align ? 'align' : 'transcribe' });
@@ -344,7 +361,7 @@ async function aiLyrics(track, known, tabId, jobKey) {
         return { status: 'error', message: friendly(r.status, msg) };
       }
       if (r.status === 400 && /(youtube|private|unlisted)/i.test(msg)) return { status: 'error', message: friendly(r.status, msg) };
-      if (r.status === 400 && ci === 0) continue; // 빠른 설정을 모르는 모델 → 기본 설정으로
+      if (r.status === 400) continue; // 이 모델이 모르는 설정 → 다음 설정으로
       break; // 다음 모델로
     }
   }

@@ -293,6 +293,42 @@
     return lines.map((l, i) => lrcTime(l.time) + known[i]).join('\n');
   }
 
+  // ---------- 가사 글 비교 (같은 가사인지, 같은 언어인지) ----------
+  function hasHangul(s) { return /[가-힣]/.test(String(s || '')); }
+  // 글자(한글+영문) 중 한글 비율 (0~1). 글자가 없으면 -1
+  function hangulRatio(text) {
+    const s = String(text || '');
+    const h = (s.match(/[가-힣]/g) || []).length;
+    const l = (s.match(/[A-Za-z]/g) || []).length;
+    return h + l ? h / (h + l) : -1;
+  }
+  function lyricNorm(text) {
+    return String(Array.isArray(text) ? text.join('\n') : text || '')
+      .replace(/\[[^\]]*\]/g, '').toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+  // 두 가사 글이 얼마나 같은지 (글자 2개 묶음 일치도, 0~1). 띄어쓰기·문장부호·타임스탬프는 무시
+  function lyricSimilarity(a, b) {
+    const A = lyricNorm(a), B = lyricNorm(b);
+    if (A.length < 2 || B.length < 2) return A && A === B ? 1 : 0;
+    const m = new Map();
+    for (let i = 0; i < A.length - 1; i++) { const g = A.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); }
+    let inter = 0;
+    for (let i = 0; i < B.length - 1; i++) {
+      const g = B.slice(i, i + 2), c = m.get(g);
+      if (c) { inter++; m.set(g, c - 1); }
+    }
+    return (2 * inter) / (A.length - 1 + B.length - 1);
+  }
+  const SAME_LYRICS = 0.5; // 이 값 이상이면 같은 가사로 봄 (단위 테스트에서 근거 확인)
+  // 싱크 가사의 시각에 다른 가사 글을 그대로 얹기 (부른 줄 수가 정확히 같을 때만, 빈 줄=간주는 유지)
+  function retimeWithText(lrc, known) {
+    const lines = parseLRC(lrc);
+    const sung = lines.filter((l) => l.text);
+    if (!known || known.length < 2 || sung.length !== known.length) return null;
+    let k = 0;
+    return lines.map((l) => lrcTime(l.time) + (l.text ? known[k++] : '')).join('\n');
+  }
+
   // ---------- AI(Gemini) 응답 → LRC ----------
   // "[01:23.45] 가사", "01:23 가사", "[1:23] - 가사" 등 다양한 형식을 받아 LRC로 정리
   function aiToLrc(text, duration) {
@@ -336,6 +372,7 @@
     titleVariants, cleanArtist, firstArtist, pickBest,
     relLum, contrast, computePalette, gradientCss, upgradeArtUrl, aiToLrc,
     romanize, canonName, nameSimilar, artistOk, timedToLrc, plainLines, stripLrc, applyKnownText, lrcTime,
+    hasHangul, hangulRatio, lyricSimilarity, retimeWithText, SAME_LYRICS,
     PALETTE_RULES: { FG_SWITCH, LIGHT_MAX, DARK_MIN },
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

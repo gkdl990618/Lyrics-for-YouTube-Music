@@ -511,3 +511,26 @@
   cursor: pointer;
 }
 .ytm5-reopen:hover { background: rgba(40, 40, 44, 0.9); }
+
+/* PIP 창이 최소 크기보다 작을 때 안내 (누르면 최소 크기로) */
+.ytm5-smallhint { display: none; }
+.ytm5-in-pip.ytm5-toosmall .ytm5-smallhint {
+  display: block;
+  position: fixed;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  z-index: 20;
+  max-width: calc(100vw - 16px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font: 12px "YouTube Sans", Roboto, "Noto Sans KR", "Malgun Gothic", sans-serif;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}

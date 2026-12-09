@@ -349,6 +349,31 @@ with sync_playwright() as p:
     seek(page, 6)
     check("YouTube Music 가사 글이 있으면 그 글로 AI 타이밍 맞춤 (빈 줄 제외)", slots(page)[2] == "평문 둘째 줄" and "YouTube Music" in page.text_content("#ytm5-root .ytm5-pop"), slots(page))
     page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/15_ai_align.png")
+    check("AI 요청은 생각 단계 최소(thinkingLevel minimal) + 저해상도", gl[-1].get("level") == "minimal" and gl[-1]["low"], gl[-1])
+    title_of = lambda: page.get_attribute("#ytm5-root .ytm5-track", "title") or ""
+    page.evaluate("playVid('ko-en', '바라보기', 'KO 가수', '', ART.dark)")
+    page.wait_for_function("() => document.querySelector('#ytm5-root .ytm5-track').textContent.includes('바라보기')", timeout=5000)
+    page.wait_for_function("() => document.querySelector('#ytm5-root .ytm5-pop').textContent.includes('타이밍을 맞춘 가사')", timeout=15000)
+    seek(page, 6)
+    txt = page.evaluate("document.querySelector('#ytm5-root').textContent")
+    check("한글 제목 곡: LRCLIB 영어 번역 싱크 대신 YouTube Music 한글 가사 (AI가 타이밍만)", slots(page)[2] == "바라 둘째 줄 멀리 있어도" and "EN-" not in txt and "YouTube Music" in page.text_content("#ytm5-root .ytm5-pop"), slots(page))
+    g_before = n_gem()
+    page.evaluate("playVid('ko-look', 'Look At You', 'KO 가수', '', ART.dark)")
+    page.wait_for_function("() => document.querySelector('#ytm5-root .ytm5-track').textContent.includes('Look At You')", timeout=5000)
+    wait_lyrics(page, "바라", timeout=8000)
+    seek(page, 6)
+    s6 = slots(page)
+    check("다른 언어 싱크(줄 수 같음) → YouTube Music 가사 글에 그 시각만 얹음 (AI 요청 없음)", s6[2] == "바라 둘째 줄 멀리 있어도" and "Looking" not in "".join(s6) and n_gem() == g_before and "LRCLIB 타이밍" in title_of(), (s6, title_of()))
+    seek(page, 9.7)
+    check("  간주 빈 줄도 유지하고 9.6초에 셋째 줄", slots(page)[2] == "바라 셋째 줄 여기 있어", slots(page))
+    page.evaluate("playVid('ko-same', '같은 가사', 'KO 가수', '', ART.dark)")
+    page.wait_for_function("() => document.querySelector('#ytm5-root .ytm5-track').textContent.includes('같은 가사')", timeout=5000)
+    wait_lyrics(page, "SAME-", timeout=8000)
+    check("YouTube Music 글과 같은 가사의 LRCLIB 싱크 → 그대로 사용", title_of().startswith("가사 출처: LRCLIB") and n_gem() == g_before, title_of())
+    page.evaluate("playVid('late', '늦은 가사', 'LATE 가수', '', ART.dark)")
+    page.wait_for_function("() => [...document.querySelectorAll('#ytm5-root .ytm5-line')].some(e => e.textContent.startsWith('LATE-AI'))", timeout=15000)
+    page.wait_for_function("() => document.querySelector('#ytm5-root .ytm5-pop').textContent.includes('받아 적은 가사')", timeout=15000)
+    page.evaluate("localStorage.setItem('ytm5late', '1')")
 
     print("[싱크 직접 맞추기]")
     page.evaluate("playIndex(1)"); wait_lyrics(page, "B-")
@@ -472,6 +497,36 @@ with sync_playwright() as p:
         check(f"작은 PIP(420×300)에서도 재생목록 버튼이 눌리고 접기/펴기 됨 (펼침 {a['listH']}px → 접음 {b['listH']}px → 다시 펼침 {c['listH']}px)", a["btnOk"] and a["listH"] >= 70 and b["listH"] == 0 and c["listH"] >= 70 and c["ctrlOk"], (a, b, c))
         pip_page.screenshot(path=f"{SHOTS}/20_pip_small_list.png")
         cdpp.send("Emulation.clearDeviceMetricsOverride"); pip_page.wait_for_timeout(400)
+        print("[PIP 최소 크기]")
+        cdpg = ctx.new_cdp_session(page)
+        def ug(expr):  # 사용자 동작으로 실행 (크롬은 이때만 PIP 창 크기 변경을 허용)
+            return cdpg.send("Runtime.evaluate", {"expression": expr, "userGesture": True, "returnByValue": True})["result"].get("value")
+        PIP_STATE = """(() => { const r = document.querySelector('#ytm5-root'); const vis = (e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0;
+          const lines = [...r.querySelectorAll('.ytm5-line')].filter(vis);
+          const trunc = lines.some((e) => e.classList.contains('ytm5-cur') && !r.classList.contains('ytm5-f2') ? e.scrollHeight > e.clientHeight + 1 : e.scrollWidth > e.clientWidth + 1);
+          return { small: r.classList.contains('ytm5-toosmall'), hint: getComputedStyle(r.querySelector('.ytm5-smallhint')).display !== 'none', w: innerWidth, h: innerHeight,
+                   shown: lines.length, trunc, prog: vis(r.querySelector('.ytm5-prog')), header: vis(r.querySelector('.ytm5-header')), list: vis(r.querySelector('.ytm5-list')),
+                   cur: r.querySelector('.ytm5-cur').textContent, curFs: parseFloat(r.querySelector('.ytm5-cur').style.fontSize || 0) }; })()"""
+        page.evaluate("document.querySelector('video').pause()")
+        seek(page, 14.5)  # 긴 줄(A-3)이 현재 줄
+        ug("documentPictureInPicture.window.resizeTo(340, 250)"); page.wait_for_timeout(800)
+        s1 = pip_page.evaluate(PIP_STATE)
+        check(f"PIP를 최소 크기보다 작게 줄이면 ({s1['w']}×{s1['h']}) '누르면 맞춰져요' 안내 표시", s1["small"] and s1["hint"], s1)
+        pip_page.screenshot(path=f"{SHOTS}/21_pip_too_small.png")
+        ug("documentPictureInPicture.window.document.querySelector('#ytm5-root .ytm5-body').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))")
+        page.wait_for_timeout(900)
+        s2 = pip_page.evaluate(PIP_STATE)
+        check(f"PIP 창 안을 한 번 누르면 최소 크기로 커짐 ({s1['w']}×{s1['h']} → {s2['w']}×{s2['h']}): 가사 5줄 · 잘림 없음 · 재생바 · 제목 줄 · 재생목록",
+              not s2["small"] and not s2["hint"] and s2["shown"] == 5 and not s2["trunc"] and s2["prog"] and s2["header"] and s2["list"] and s2["w"] <= 700 and s2["h"] <= 760, s2)
+        pip_page.screenshot(path=f"{SHOTS}/22_pip_min_size.png")
+        ug("(() => { const w = documentPictureInPicture.window; w.resizeBy(400 - w.innerWidth, 0); })()"); page.wait_for_timeout(700)
+        seek(page, 13.0)  # 긴 줄(A-3)이 다음 줄(한 줄 표시)
+        s3 = pip_page.evaluate(PIP_STATE)
+        n1 = pip_page.evaluate("(() => { const e = document.querySelector('#ytm5-root .ytm5-n1'); return { t: e.textContent, fs: e.style.fontSize, over: e.scrollWidth > e.clientWidth + 1 }; })()")
+        check(f"좁은 PIP({s3['w']}px)에서 긴 다음 줄은 말줄임 없이 글자만 작게 ({n1['fs'] or '원래 크기'})", n1["t"].startswith("A-3") and not n1["over"] and not s3["trunc"] and not s3["small"], (s3, n1))
+        ug("(() => { const w = documentPictureInPicture.window; w.resizeBy(660 - w.innerWidth, 564 - w.innerHeight); })()"); page.wait_for_timeout(700)
+        s4 = pip_page.evaluate(PIP_STATE)
+        check(f"원래 크기({s4['w']}×{s4['h']})에서는 안내 없음 · 가사 5줄", not s4["small"] and s4["shown"] == 5 and not s4["trunc"], s4)
 
 
     # 다른 탭을 열어 YouTube Music 탭을 숨긴 상태(크롬 최소화와 같은 조건)에서도 가사가 진행되는지
@@ -514,6 +569,11 @@ with sync_playwright() as p:
     check("재생목록 접힘 상태 저장", page.is_visible("#ytm5-root .ytm5-ctrlbox") and not page.is_visible("#ytm5-root .ytm5-list"))
     nb2 = page.locator("#ytm5-root").bounding_box()
     check("이동한 위치 저장", abs(nb2["y"] - nb["y"]) < 3, (nb, nb2))
+    page.evaluate("playVid('late', '늦은 가사', 'LATE 가수', '', ART.dark)")
+    wait_lyrics(page, "LATE-YT", timeout=10000)
+    page.wait_for_timeout(800)
+    check("저장된 AI 받아쓰기 가사보다 YouTube Music 자체 가사를 우선", slots(page)[2].startswith("LATE-YT") or slots(page)[3].startswith("LATE-YT"), slots(page))
+    page.evaluate("localStorage.removeItem('ytm5late')")
 
     log = json.loads(page.evaluate("fetch('https://lrclib.net/_log').then(r=>r.text())"))
     check("LRCLIB 요청에 클라이언트 식별 헤더", all(e["client"] for e in log if e["path"].startswith("/api")))

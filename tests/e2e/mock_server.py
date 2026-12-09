@@ -20,6 +20,12 @@ DB = [
     dict(id=104, trackName="세 번째", artistName="테스트 가수", albumName="", duration=60, instrumental=False, syncedLyrics=lrc([(3, "C-1 세 번째 곡 가사")]), plainLyrics="x"),
     dict(id=105, trackName="언제나", artistName="김원준", albumName="K", duration=60, instrumental=False, syncedLyrics=lrc([(2, "김원준 가사 첫 줄"), (6, "김원준 둘째 줄")]), plainLyrics="김원준 가사"),
     dict(id=106, trackName="언제나", artistName="Huh Gak", albumName="H", duration=60, instrumental=False, syncedLyrics=None, plainLyrics="허각 가사 첫 줄\n허각 가사 둘째 줄\n허각 가사 셋째 줄"),
+    # 한글 제목 곡의 영어 번역본 (YouTube Music에는 한글 가사 글만 있음)
+    dict(id=107, trackName="바라보기", artistName="KO 가수", albumName="", duration=60, instrumental=False, syncedLyrics=lrc([(2, "EN-1 I keep looking at you"), (5, "EN-2 even far away"), (9, "EN-3 I am here")]), plainLyrics="EN"),
+    # 영어 제목 + 영어 번역 싱크 (YouTube Music 한글 글과 줄 수가 같음 → 시각만 빌림)
+    dict(id=108, trackName="Look At You", artistName="KO 가수", albumName="", duration=60, instrumental=False, syncedLyrics=lrc([(2.2, "Looking at you"), (5.4, "Even far away"), (7, ""), (9.6, "I am here")]), plainLyrics="EN"),
+    # YouTube Music 글과 같은 가사의 싱크 (문장부호만 다름 → 그대로 사용)
+    dict(id=109, trackName="같은 가사", artistName="KO 가수", albumName="", duration=60, instrumental=False, syncedLyrics=lrc([(2, "SAME-1 같은 가사 첫 줄!"), (5, "SAME-2 같은 가사 둘째 줄,"), (9, "SAME-3 같은 가사 셋째 줄")]), plainLyrics="x"),
     dict(id=103, trackName="DOM 제목", artistName="DOM 가수", albumName="", duration=60, instrumental=False, syncedLyrics=lrc(DOM_ONLY), plainLyrics="x"),
 ]
 n = lambda s: (s or "").lower().replace(" ", "")
@@ -28,6 +34,7 @@ GEM_LOG = []
 GEM_LRC = {
   "v4": "```\n[00:02.00]AI-1 인공지능이 만든 첫 줄\n[00:06.50]AI-2 둘째 줄\n00:11.2 AI-3 괄호 없는 형식\n[00:15.00]\n[00:18.00]AI-5 다섯째 줄\n```",
   "v1": "[00:03.00]AI-V1 다시 만든 가사\n[00:08.00]AI-V1 둘째 줄",
+  "late": "[00:02.00]LATE-AI english guess one\n[00:05.00]LATE-AI english guess two",
 }
 ART_LOG = []
 
@@ -91,7 +98,12 @@ const YTM_LYRICS = {
   'ytm-timed': { timed: [[2000, 'YT-1 유튜브 뮤직 싱크 첫 줄'], [5000, 'YT-2 둘째 줄'], [9000, 'YT-3 셋째 줄']] },
   'ytm-plain': { plain: '평문 첫 줄\\n평문 둘째 줄\\n\\n평문 셋째 줄' },
   'ytm-mobile': { plain: '모바일 전용 싱크가 있는 곡의 평문' },
+  'ko-look': { plain: '바라 첫 줄 너를 본다\\n바라 둘째 줄 멀리 있어도\\n바라 셋째 줄 여기 있어' },
+  'ko-en': { plain: '바라 첫 줄 너를 본다\\n바라 둘째 줄 멀리 있어도\\n바라 셋째 줄 여기 있어' },
+  'ko-same': { plain: 'SAME-1 같은 가사 첫 줄\\nSAME-2 같은 가사 둘째 줄\\nSAME-3 같은 가사 셋째 줄' },
 };
+// 나중에 YouTube Music 가사가 생긴 곡 (테스트가 새로고침 전 localStorage로 켬)
+if (localStorage.getItem('ytm5late')) YTM_LYRICS['late'] = { timed: [[2000, 'LATE-YT 유튜브 뮤직 첫 줄'], [5000, 'LATE-YT 둘째 줄'], [9000, 'LATE-YT 셋째 줄']] };
 document.querySelector('ytmusic-app').networkManager = { fetch: async (path, body) => {
   M.calls.push('nm:' + path.split('?')[0] + ':' + (body.videoId || body.browseId));
   await new Promise(r => setTimeout(r, 120));
@@ -175,7 +187,7 @@ def gem_post(self):
     prompt = "".join(p.get("text", "") for p in parts)
     stream = m.group(2) == "streamGenerateContent"
     align = "Lyrics, in order" in prompt
-    GEM_LOG.append(dict(model=m.group(1), uri=uri, key=self.headers.get("x-goog-api-key"), low=bool(body.get("generationConfig", {}).get("mediaResolution")), stream=stream, align=align))
+    GEM_LOG.append(dict(model=m.group(1), uri=uri, key=self.headers.get("x-goog-api-key"), low=bool(body.get("generationConfig", {}).get("mediaResolution")), level=(body.get("generationConfig", {}).get("thinkingConfig") or {}).get("thinkingLevel"), stream=stream, align=align))
     if self.headers.get("x-goog-api-key") != "TESTKEY":
         return self.send(400, json.dumps({"error": {"code": 400, "message": "API key not valid. Please pass a valid API key."}}), "application/json")
     if not uri:
