@@ -27,5 +27,5 @@ xvfb-run -a -s "-screen 0 1600x1000x24" node hidden_tab_test.mjs ../../extension
 
 Chrome 위치가 다르면 `CHROME_PATH=/경로/chrome` 환경 변수로 지정합니다.
 
-- `run_e2e.py`: 가사 표시·싱크, 재생 컨트롤, 재생목록, 연속 재생 시간, 앨범커버 색, AI 가사, 가사 찾기 순서, 싱크 직접 맞추기, PIP, 창 크기별 배치 (125개 항목)
+- `run_e2e.py`: 가사 표시·싱크, 재생 컨트롤, 재생목록, 연속 재생 시간, 앨범커버 색, AI 가사, 가사 찾기 순서, 싱크 직접 맞추기, PIP, 창 크기별 배치 (132개 항목)
 - `hidden_tab_test.mjs`: YouTube Music 탭이 숨겨진 상태(크롬 최소화와 같은 조건)에서 PIP 가사가 제때 넘어가는지 (Playwright 없이 Chrome 직접 제어)

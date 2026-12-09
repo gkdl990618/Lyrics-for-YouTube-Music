@@ -185,6 +185,11 @@
   const listBtn = tbtn('chevron', '재생목록', '재생목록 접기 / 펴기', 'list', true);
   ctrlR.append(muteBtn, volIn, volVal, listBtn);
   ctrl.append(ctrlL, ctrlM, ctrlR);
+  // 창이 좁아 볼륨 막대가 숨겨졌을 때: 볼륨 버튼을 누르면 위로 세로 막대가 나옴
+  const volPop = el('div', 'ytm5-volpop');
+  const volWrap = el('div', 'ytm5-volwrap');
+  const popMute = ibtn('vol', '음소거 / 해제', 'mute-pop');
+  volPop.append(volWrap, popMute);
 
   // 재생바
   const prog = el('div', 'ytm5-prog');
@@ -211,10 +216,12 @@
   const list = el('div', 'ytm5-list');
   let qRows = [];
 
-  // PIP 창이 최소 크기보다 작을 때 안내 (누르면 최소 크기로 되돌림)
-  const smallHint = el('button', 'ytm5-smallhint', '창이 작아 가사가 잘려요 · 누르면 맞춰져요');
+  // PIP 창이 최소 크기보다 작을 때 오른쪽 위에 표시 (누르면 가사가 잘리지 않는 최소 크기로)
+  const smallHint = el('button', 'ytm5-smallhint', '창 최적화');
   smallHint.type = 'button'; smallHint.tabIndex = -1;
-  root.append(top, foldRow, ctrlBox, list, pop, smallHint);
+  smallHint.title = '창이 작아 가사가 잘려요. 누르면 가사가 모두 보이는 최소 크기로 맞춰요';
+  root.append(top, foldRow, ctrlBox, list, pop, volPop, smallHint);
+  smallHint.addEventListener('click', () => growPip());
   root.style.display = 'none';
 
   const reopen = el('button', 'ytm5-reopen', '♪ 가사');
@@ -501,7 +508,7 @@
 
     pw.addEventListener('keydown', onKey, true);
     pw.addEventListener('resize', () => queueFit(true));
-    pw.addEventListener('pointerdown', () => { if (S.pipSmall) growPip(); }, true);
+    pw.addEventListener('pointerdown', volPopOutside, true);
     pw.setInterval(tick, 50); // 크롬 창이 최소화돼도 PIP 창 기준으로 가사 진행
     pw.addEventListener('pagehide', () => {
       S.pipWin = null; S.pipSmall = false;
@@ -565,6 +572,7 @@
       volVal.textContent = String(shown);
     }
     setIcon(muteBtn, S.muted || S.volume === 0 ? 'mute' : 'vol');
+    setIcon(popMute, S.muted || S.volume === 0 ? 'mute' : 'vol');
     listBtn.classList.toggle('ytm5-open', S.listOpen);
     root.classList.toggle('ytm5-list-closed', !S.listOpen);
     root.classList.toggle('ytm5-ctrl-closed', !S.ctrlOpen);
@@ -600,6 +608,7 @@
       call('volume', { value: volPending }).then((r) => {
         if (r) { S.volume = r.volume; S.muted = r.muted; }
         setIcon(muteBtn, S.muted || S.volume === 0 ? 'mute' : 'vol');
+        setIcon(popMute, S.muted || S.volume === 0 ? 'mute' : 'vol');
       });
     }, 60);
   }
@@ -761,6 +770,7 @@
     while (lvl < maxLvl && !fits()) setLevel(++lvl);
     S.fitLevel = lvl;
     fitLinesAndCheck();
+    if (volPopOpen()) { if (!root.classList.contains('ytm5-w2')) toggleVolPop(false); else placeVolPop(); }
     listBtn.title = root.classList.contains('ytm5-f1') && S.listOpen ? '창이 너무 작아 재생목록을 잠시 숨겼어요 (누르면 창을 키워 다시 보여줘요)' : '재생목록 접기 / 펴기';
     if (!pip && root.classList.contains('ytm5-moved')) place(parseFloat(root.style.left) || 0, parseFloat(root.style.top) || 0);
   }
@@ -1268,10 +1278,51 @@
       case 'play': togglePlay(); break;
       case 'rep-one': setRepeat(S.repeat === 'ONE' ? 'NONE' : 'ONE'); break;
       case 'rep-all': setRepeat(S.repeat === 'ALL' ? 'NONE' : 'ALL'); break;
-      case 'mute': S.volDragUntil = 0; call('mute').then(applyPlayerState); break;
+      case 'mute':
+        if (volPopOpen() || volBarHidden()) { toggleVolPop(); break; }
+        S.volDragUntil = 0; call('mute').then(applyPlayerState); break;
       case 'list': toggleList(); break;
     }
   });
+  // ---------- 볼륨 팝업 (볼륨 막대가 숨겨졌을 때) ----------
+  function volPopOpen() { return volPop.classList.contains('ytm5-open'); }
+  function volBarHidden() { return volIn.parentNode === ctrlR && root.ownerDocument.defaultView.getComputedStyle(volIn).display === 'none'; }
+  function toggleVolPop(force) {
+    const open = force != null ? force : !volPopOpen();
+    if (open === volPopOpen()) return;
+    if (open) {
+      if (S.volume == null) return;
+      volWrap.append(volIn); volPop.insertBefore(volVal, popMute);
+      volPop.classList.add('ytm5-open');
+      placeVolPop();
+    } else {
+      volPop.classList.remove('ytm5-open');
+      ctrlR.insertBefore(volIn, listBtn); ctrlR.insertBefore(volVal, listBtn);
+    }
+    muteBtn.classList.toggle('ytm5-on-soft', open);
+  }
+  // 볼륨 버튼 바로 위에 붙임
+  function placeVolPop() {
+    if (!volPopOpen()) return;
+    const b = muteBtn.getBoundingClientRect(), r = root.getBoundingClientRect();
+    if (!b.width) { toggleVolPop(false); return; }
+    volPop.style.left = (b.left - r.left + b.width / 2) + 'px';
+    volPop.style.top = Math.max(b.top - r.top - 6, volPop.offsetHeight + 4) + 'px'; // 창 위로 잘리지 않게
+  }
+  volPop.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b && b.dataset.act === 'mute-pop') { S.volDragUntil = 0; call('mute').then(applyPlayerState); }
+  });
+  volPop.addEventListener('wheel', (e) => {
+    if (S.volume == null) return;
+    e.preventDefault();
+    const v = Math.max(0, Math.min(100, (parseInt(volIn.value, 10) || 0) + (e.deltaY < 0 ? 5 : -5)));
+    volIn.value = String(v);
+    sendVolume(v);
+  }, { passive: false });
+  // 팝업 밖을 누르면 닫힘
+  function volPopOutside(e) { if (volPopOpen() && !(e.target.closest && e.target.closest('.ytm5-volpop, [data-act="mute"]'))) toggleVolPop(false); }
+  document.addEventListener('pointerdown', volPopOutside, true);
   volIn.addEventListener('input', () => sendVolume(parseInt(volIn.value, 10) || 0));
   volIn.addEventListener('change', () => volIn.blur());
   ctrlR.addEventListener('wheel', (e) => {

@@ -512,25 +512,54 @@
 }
 .ytm5-reopen:hover { background: rgba(40, 40, 44, 0.9); }
 
-/* PIP 창이 최소 크기보다 작을 때 안내 (누르면 최소 크기로) */
+/* PIP 창이 최소 크기보다 작을 때: 오른쪽 위 '창 최적화' 버튼 (누르면 최소 크기로) */
 .ytm5-smallhint { display: none; }
 .ytm5-in-pip.ytm5-toosmall .ytm5-smallhint {
   display: block;
   position: fixed;
-  left: 50%;
-  bottom: 6px;
-  transform: translateX(-50%);
+  top: 6px;
+  right: 6px;
   z-index: 20;
-  max-width: calc(100vw - 16px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   border: 0;
   border-radius: 999px;
-  padding: 4px 12px;
-  background: rgba(0, 0, 0, 0.72);
-  color: #fff;
-  font: 12px "YouTube Sans", Roboto, "Noto Sans KR", "Malgun Gothic", sans-serif;
+  padding: 4px 10px;
+  background: rgb(var(--ytm5-fg));
+  color: var(--ytm5-inv);
+  font: 600 12px "YouTube Sans", Roboto, "Noto Sans KR", "Malgun Gothic", sans-serif;
+  white-space: nowrap;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   cursor: pointer;
 }
+.ytm5-in-pip.ytm5-toosmall .ytm5-smallhint:hover { transform: scale(1.04); }
+.ytm5-in-pip.ytm5-toosmall .ytm5-header { padding-right: 6em; } /* 버튼과 겹치지 않게 */
+
+/* 볼륨 막대가 숨겨졌을 때 볼륨 버튼 위로 나오는 세로 막대 */
+.ytm5-volpop {
+  --ytm5-fg: 255, 255, 255;
+  display: none;
+  position: absolute;
+  z-index: 15;
+  transform: translate(-50%, -100%);
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25em;
+  padding: 0.6em 0.3em 0.3em;
+  border-radius: 14px;
+  background: rgba(18, 18, 20, 0.92);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  font-size: 0.85em;
+}
+.ytm5-volpop.ytm5-open { display: flex; }
+.ytm5-volwrap { position: relative; width: 1.8em; height: 7.5em; }
+.ytm5-volpop .ytm5-vol {
+  display: block !important;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7em;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  accent-color: #fff;
+}
+.ytm5-volpop .ytm5-volval { display: block !important; min-width: 0; text-align: center; color: rgba(255, 255, 255, 0.85); }
+.ytm5-volpop .ytm5-ibtn { width: 2em; height: 2em; }
+.ytm5-ibtn.ytm5-on-soft { background: var(--ytm5-btn); }

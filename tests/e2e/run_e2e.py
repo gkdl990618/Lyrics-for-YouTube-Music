@@ -187,6 +187,31 @@ with sync_playwright() as p:
     page.mouse.click(vb["x"] + vb["width"] * 0.6, vb["y"] + vb["height"] / 2); page.wait_for_timeout(700)
     check("음소거 중 볼륨을 올리면 음소거 해제", not page.evaluate("__mock.muted") and page.evaluate("__mock.volume") > 45, (page.evaluate("__mock.muted"), page.evaluate("__mock.volume")))
 
+    print("[좁은 창: 볼륨 팝업]")
+    cdpv = ctx.new_cdp_session(page)
+    vh = page.evaluate("innerHeight")
+    cdpv.send("Emulation.setDeviceMetricsOverride", {"width": 540, "height": vh, "deviceScaleFactor": 1, "mobile": False}); page.wait_for_timeout(600)
+    m0 = page.evaluate("__mock.muted")
+    check("창이 좁으면 볼륨 막대 숨김", page.locator("#ytm5-root .ytm5-vol").bounding_box() is None)
+    page.click("#ytm5-root [data-act=mute]"); page.wait_for_timeout(300)
+    pb = page.locator("#ytm5-root .ytm5-volpop").bounding_box(); mb = page.locator("#ytm5-root [data-act=mute]").bounding_box()
+    check("볼륨 버튼을 누르면 버튼 바로 위로 세로 볼륨 막대 (음소거는 안 됨)", pb is not None and pb["y"] + pb["height"] <= mb["y"] + 2 and abs((pb["x"] + pb["width"] / 2) - (mb["x"] + mb["width"] / 2)) < 3 and pb["height"] > pb["width"] and page.evaluate("__mock.muted") == m0, (pb, mb))
+    page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/23_volume_popup.png")
+    wb = page.locator("#ytm5-root .ytm5-volwrap").bounding_box()
+    page.mouse.click(wb["x"] + wb["width"] / 2, wb["y"] + wb["height"] * 0.15); page.wait_for_timeout(500)
+    vtop = page.evaluate("__mock.volume")
+    page.mouse.click(wb["x"] + wb["width"] / 2, wb["y"] + wb["height"] * 0.85); page.wait_for_timeout(500)
+    vbot = page.evaluate("__mock.volume")
+    check(f"세로 막대: 위쪽 클릭 {vtop} / 아래쪽 클릭 {vbot} (위로 갈수록 커짐), 숫자 표시", vtop >= 70 and vbot <= 30 and page.text_content("#ytm5-root .ytm5-volpop .ytm5-volval") == str(vbot), (vtop, vbot))
+    page.click("#ytm5-root .ytm5-volpop [data-act=mute-pop]"); page.wait_for_timeout(600)
+    mu1 = page.evaluate("__mock.muted")
+    page.click("#ytm5-root .ytm5-volpop [data-act=mute-pop]"); page.wait_for_timeout(600)
+    check("팝업 안 음소거 버튼으로 음소거 / 해제", mu1 and not page.evaluate("__mock.muted"), mu1)
+    page.click("#ytm5-root .ytm5-track"); page.wait_for_timeout(300)
+    check("팝업 밖을 누르면 닫힘", page.locator("#ytm5-root .ytm5-volpop").bounding_box() is None)
+    cdpv.send("Emulation.clearDeviceMetricsOverride"); page.wait_for_timeout(600)
+    check("창을 다시 넓히면 볼륨 막대가 원래 자리에", page.locator("#ytm5-root .ytm5-ctrl-right .ytm5-vol").bounding_box() is not None)
+
     print("[재생목록]")
     rows = page.evaluate("[...document.querySelectorAll('#ytm5-root .ytm5-qitem')].map(r => [r.querySelector('.ytm5-qtitle').textContent, r.querySelector('.ytm5-qartist').textContent, r.querySelector('.ytm5-qlen').textContent, !!r.querySelector('img')])")
     check(f"재생목록 {len(rows)}곡 표시 (제목·가수·길이·썸네일)", len(rows) == 8 and rows[0] == ["테스트 곡", "테스트 가수", "1:00", True] and rows[3][3] is False, rows[:4])
@@ -511,12 +536,15 @@ with sync_playwright() as p:
         seek(page, 14.5)  # 긴 줄(A-3)이 현재 줄
         ug("documentPictureInPicture.window.resizeTo(340, 250)"); page.wait_for_timeout(800)
         s1 = pip_page.evaluate(PIP_STATE)
-        check(f"PIP를 최소 크기보다 작게 줄이면 ({s1['w']}×{s1['h']}) '누르면 맞춰져요' 안내 표시", s1["small"] and s1["hint"], s1)
+        hb = pip_page.evaluate("(() => { const b = document.querySelector('#ytm5-root .ytm5-smallhint').getBoundingClientRect(); return { t: b.top, r: innerWidth - b.right, txt: document.querySelector('#ytm5-root .ytm5-smallhint').textContent }; })()")
+        check(f"PIP를 최소 크기보다 작게 줄이면 ({s1['w']}×{s1['h']}) 오른쪽 위에 '창 최적화' 버튼", s1["small"] and s1["hint"] and hb["txt"] == "창 최적화" and hb["t"] < 12 and hb["r"] < 12, (s1, hb))
+        ug("documentPictureInPicture.window.document.querySelector('#ytm5-root .ytm5-body').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))"); page.wait_for_timeout(500)
+        check("버튼이 아닌 곳을 누르면 창 크기 그대로", pip_page.evaluate("innerWidth") == s1["w"])
         pip_page.screenshot(path=f"{SHOTS}/21_pip_too_small.png")
-        ug("documentPictureInPicture.window.document.querySelector('#ytm5-root .ytm5-body').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))")
+        ug("documentPictureInPicture.window.document.querySelector('#ytm5-root .ytm5-smallhint').click()")
         page.wait_for_timeout(900)
         s2 = pip_page.evaluate(PIP_STATE)
-        check(f"PIP 창 안을 한 번 누르면 최소 크기로 커짐 ({s1['w']}×{s1['h']} → {s2['w']}×{s2['h']}): 가사 5줄 · 잘림 없음 · 재생바 · 제목 줄 · 재생목록",
+        check(f"'창 최적화'를 누르면 최소 크기로 커짐 ({s1['w']}×{s1['h']} → {s2['w']}×{s2['h']}): 가사 5줄 · 잘림 없음 · 재생바 · 제목 줄 · 재생목록",
               not s2["small"] and not s2["hint"] and s2["shown"] == 5 and not s2["trunc"] and s2["prog"] and s2["header"] and s2["list"] and s2["w"] <= 700 and s2["h"] <= 760, s2)
         pip_page.screenshot(path=f"{SHOTS}/22_pip_min_size.png")
         ug("(() => { const w = documentPictureInPicture.window; w.resizeBy(400 - w.innerWidth, 0); })()"); page.wait_for_timeout(700)
@@ -551,6 +579,7 @@ with sync_playwright() as p:
     cdp.send("Target.closeTarget", {"targetId": tgt}); page.wait_for_timeout(300); page.bring_to_front()
 
     if pip_page:
+        pip_page.hover("#ytm5-root .ytm5-header"); pip_page.wait_for_timeout(150)
         pip_page.click("#ytm5-root button[data-act=pip]", force=True)
     else:
         page.evaluate("documentPictureInPicture.window.close()")
