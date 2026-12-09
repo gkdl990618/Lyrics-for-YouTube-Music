@@ -1,0 +1,68 @@
+# 확장 프로그램 버전(extension/manifest.json)이 새로 바뀌어 main에 올라오면
+# 테스트 → 설치용 zip 만들기 → Releases에 새 버전(업데이트 내용 = CHANGELOG.md의 그 버전 항목) 등록
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ['extension/**', 'CHANGELOG.md', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 버전 읽기
+        id: v
+        run: echo "version=$(jq -r .version extension/manifest.json)" >> "$GITHUB_OUTPUT"
+
+      - name: 이미 등록된 버전인지 확인
+        id: t
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.v.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"; echo "v${{ steps.v.outputs.version }} 은 이미 등록됨 → 건너뜀"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.t.outputs.exists == 'false'
+        with:
+          node-version: 22
+
+      - name: 단위 테스트
+        if: steps.t.outputs.exists == 'false'
+        run: node tests/test_logic.js extension
+
+      - name: 설치용 zip 만들기
+        if: steps.t.outputs.exists == 'false'
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          mkdir -p dist/lyrics-for-youtube-music
+          cp -r extension/. dist/lyrics-for-youtube-music/
+          (cd dist && zip -qr "lyrics-for-youtube-music-v$V.zip" lyrics-for-youtube-music)
+
+      - name: 업데이트 내용 (CHANGELOG.md에서 이 버전 항목)
+        if: steps.t.outputs.exists == 'false'
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          awk -v h="## v$V" 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on { print }' CHANGELOG.md > notes.md || true
+          if ! grep -q '[^[:space:]]' notes.md; then
+            git log -1 --format=%B | grep -v -e '^Co-Authored-By:' -e '^Claude-Session:' > notes.md
+          fi
+          printf '\n---\n**설치/업데이트**: 아래 zip을 받아 압축을 풀고, 기존 확장 프로그램 폴더에 덮어쓴 뒤 chrome://extensions 에서 ↻ 를 누르세요.\n' >> notes.md
+
+      - name: Releases에 등록
+        if: steps.t.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          gh release create "v$V" "dist/lyrics-for-youtube-music-v$V.zip" --title "v$V" --notes-file notes.md --target "$GITHUB_SHA"

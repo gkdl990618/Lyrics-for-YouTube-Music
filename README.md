@@ -9,13 +9,13 @@ YouTube Music 웹(music.youtube.com)에서 **지난 2줄 · 현재 1줄 · 다�
 
 ## 설치
 
-1. 이 페이지의 **Code → Download ZIP**으로 내려받아 압축을 풉니다.
+1. 오른쪽 **[Releases](../../releases/latest)**에서 최신 `lyrics-for-youtube-music-v버전.zip`을 내려받아 압축을 풉니다.
 2. 크롬 주소창에 `chrome://extensions` 입력 (엣지: `edge://extensions`, 웨일: `whale://extensions`)
 3. 오른쪽 위 **개발자 모드**를 켭니다.
-4. **압축해제된 확장 프로그램을 로드합니다**를 누르고 **`extension` 폴더**를 선택합니다 (`manifest.json`이 바로 들어 있는 폴더).
+4. **압축해제된 확장 프로그램을 로드합니다**를 누르고 압축을 푼 **`lyrics-for-youtube-music` 폴더**를 선택합니다 (`manifest.json`이 바로 들어 있는 폴더).
 5. music.youtube.com을 열고 (이미 열려 있으면 새로고침) 노래를 재생합니다.
 
-업데이트할 때는 `extension` 폴더 내용을 새 파일로 덮어쓰고, `chrome://extensions`에서 새로고침(↻)을 누른 뒤 YouTube Music 탭을 새로고침합니다. 같은 폴더에 덮어쓰면 Gemini API 키와 싱크 조정값이 그대로 유지됩니다. (v1.5.0까지의 이름은 'YTM 5줄 가사'였습니다.)
+업데이트할 때는 Releases에서 새 zip을 받아 기존 폴더 내용을 덮어쓰고, `chrome://extensions`에서 새로고침(↻)을 누른 뒤 YouTube Music 탭을 새로고침합니다. 같은 폴더에 덮어쓰면 Gemini API 키와 싱크 조정값이 그대로 유지됩니다. (v1.5.0까지의 이름은 'YTM 5줄 가사'였습니다.) 버전별 변경 내용은 [CHANGELOG.md](CHANGELOG.md)와 Releases에 있습니다.
 
 ## 기능
 
