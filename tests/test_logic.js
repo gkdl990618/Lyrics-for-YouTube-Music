@@ -163,7 +163,7 @@ async function mockFetch(url) {
   return { ok: true, status: 200, json: async () => res };
 }
 const listeners = [];
-let STORE = {}, OPENED = 0, GEM = { calls: [], mode: {} };
+let STORE = {}, OPENED = 0, TABS = [], GEM = { calls: [], mode: {} };
 let SENT = [];
 function sse(text) {
   const evs = [{ candidates: [{ content: { parts: [{ text: '생각 중…', thought: true }] } }] }];
@@ -204,9 +204,10 @@ async function gemFetch(url, opts) {
 const ctx = { URL, console, setTimeout, clearTimeout, AbortSignal, AbortController, TextDecoder,
   fetch: (url, opts) => (String(url).includes('generativelanguage') ? gemFetch(url, opts) : mockFetch(url, opts)),
   navigator: { language: 'ko-KR' },
-  chrome: { runtime: { onMessage: { addListener: f => listeners.push(f) }, openOptionsPage: async () => { OPENED++; }, getManifest: () => ({ version: '1.8.0' }) },
+  chrome: { runtime: { onMessage: { addListener: f => listeners.push(f) }, openOptionsPage: async () => { OPENED++; }, getManifest: () => ({ version: '1.8.1' }), getURL: (f) => 'chrome-extension://test/' + f },
+            windows: { getAll: async () => [{ id: 1, focused: true }], update: async () => {}, create: async () => {} },
             storage: { local: { get: async () => STORE, set: async (o) => { Object.assign(STORE, o); } }, onChanged: { addListener() {} } }, action: { onClicked: { addListener() {} } },
-            tabs: { sendMessage: (tabId, m) => { SENT.push(m); } } } };
+            tabs: { sendMessage: (tabId, m) => { SENT.push(m); }, get: async (id) => ({ id, index: 0, windowId: 1 }), create: async (a) => { if (/options\.html$/.test(a.url)) OPENED++; TABS.push(a); return { id: 99, windowId: a.windowId || 1 }; } } } };
 ctx.self = ctx;
 ctx.importScripts = (...fs_) => fs_.forEach((f) => vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), ctx));
 vm.createContext(ctx);

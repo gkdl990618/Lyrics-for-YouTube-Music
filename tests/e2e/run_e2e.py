@@ -631,6 +631,21 @@ with sync_playwright() as p:
         ug("(() => { const w = documentPictureInPicture.window; w.resizeBy(660 - w.innerWidth, 564 - w.innerHeight); })()"); page.wait_for_timeout(700)
         s4 = pip_page.evaluate(PIP_STATE)
         check(f"원래 크기({s4['w']}×{s4['h']})에서는 안내 없음 · 가사 5줄", not s4["small"] and s4["shown"] == 5 and not s4["trunc"], s4)
+        print("[PIP: 설정의 링크]")
+        olog = lambda: json.loads(page.evaluate("fetch('https://lrclib.net/_openlog').then(r=>r.text())"))
+        n0 = len(olog()); np0 = len(ctx.pages)
+        pip_page.click("#ytm5-root [data-act=settings]"); pip_page.wait_for_timeout(300)
+        pip_page.click("#ytm5-root .ytm5-sp-tab[data-tab=info]"); pip_page.wait_for_timeout(300)
+        pip_page.click("#ytm5-root [data-sp=open-github]"); pip_page.wait_for_timeout(1500)
+        check("PIP에서 '다운로드 페이지' → 크롬 창에 새 탭으로 열림", any("releases/latest" in u for u in olog()[n0:]), olog()[n0:])
+        pip_page.click("#ytm5-root .ytm5-sp-link"); pip_page.wait_for_timeout(1500)
+        check("PIP에서 다운로드 사이트 주소 → 열림", any(u.rstrip("/").endswith("Lyrics-for-YouTube-Music") for u in olog()[n0:]), olog()[n0:])
+        pip_page.click("#ytm5-root .ytm5-sp-tab[data-tab=ai]"); pip_page.wait_for_timeout(200)
+        pip_page.click("#ytm5-root [data-sp=open-options]"); pip_page.wait_for_timeout(1500)
+        check("PIP에서 'API 키 입력 · 관리' → 설정 페이지 열림", any("options.html" in pg.url for pg in ctx.pages), [pg.url for pg in ctx.pages])
+        for pg in ctx.pages[np0:]:
+            pg.close()
+        pip_page.click("#ytm5-root .ytm5-sp-head [data-act=sp-close]"); pip_page.wait_for_timeout(200)
 
 
     # 다른 탭을 열어 YouTube Music 탭을 숨긴 상태(크롬 최소화와 같은 조건)에서도 가사가 진행되는지

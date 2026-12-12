@@ -318,7 +318,9 @@ async function geminiStream(key, model, body, onText, timeoutMs) {
 async function aiLyrics(track, known, tabId, jobKey) {
   const { key, models } = await getGeminiSettings();
   if (!key) {
-    try { await chrome.runtime.openOptionsPage(); } catch (e) { /* 무시 */ }
+    let from = null;
+    try { if (tabId != null) from = await chrome.tabs.get(tabId); } catch (e) { /* 탭 정보 없음 */ }
+    await openOptions(from);
     return { status: 'nokey' };
   }
   if (!track || !track.videoId) return { status: 'error', message: T('영상 주소가 없어요') };
@@ -439,6 +441,27 @@ async function checkUpdate() {
     return { ok: false, message: T('업데이트 정보를 가져오지 못했어요') };
   }
 }
+// 새 탭 열기: PIP 창이 앞에 있을 때도 열리도록 YouTube Music이 있는 크롬 창(일반 창)을 지정하고, 그 창을 앞으로
+async function openTab(url, fromTab) {
+  const tries = [];
+  if (fromTab) tries.push({ url, windowId: fromTab.windowId, index: fromTab.index + 1, openerTabId: fromTab.id });
+  try {
+    const wins = await chrome.windows.getAll({ windowTypes: ['normal'] });
+    const w = wins.find((x) => x.focused) || wins[0];
+    if (w) tries.push({ url, windowId: w.id });
+  } catch (e) { /* 창 목록 없음 */ }
+  for (const arg of tries) {
+    try {
+      const tab = await chrome.tabs.create(arg);
+      try { await chrome.windows.update(tab.windowId, { focused: true }); } catch (e) { /* 앞으로 못 가져와도 탭은 열림 */ }
+      return { ok: true };
+    } catch (e) { /* 다음 방법 */ }
+  }
+  try { await chrome.windows.create({ url, focused: true }); return { ok: true }; } // 일반 창이 없으면 새 창
+  catch (e) { return { ok: false, message: String((e && e.message) || e) }; }
+}
+// 설정 페이지 열기 (PIP 창이 앞에 있어도 크롬 창에 열림)
+function openOptions(fromTab) { return openTab(chrome.runtime.getURL('options.html'), fromTab); }
 // 패널에서 여는 주소 (정해진 곳만)
 const OPEN_OK = /^https:\/\/(github\.com\/gkdl990618\/|scholar\.google\.com\/citations\?|aistudio\.google\.com\/)/;
 
@@ -458,13 +481,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === 'openUrl') {
     if (!OPEN_OK.test(String(msg.url || ''))) { sendResponse({ ok: false }); return; }
-    const tabArg = { url: msg.url };
-    if (sender && sender.tab) { tabArg.index = sender.tab.index + 1; tabArg.openerTabId = sender.tab.id; }
-    chrome.tabs.create(tabArg).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    openTab(msg.url, sender && sender.tab).then(sendResponse);
     return true;
   }
   if (msg.type === 'openOptions') {
-    chrome.runtime.openOptionsPage().then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    openOptions(sender && sender.tab).then(sendResponse);
     return true;
   }
 });

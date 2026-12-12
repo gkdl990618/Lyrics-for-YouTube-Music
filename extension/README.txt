@@ -1,4 +1,4 @@
-﻿Lyrics for YouTube Music (v1.8.0)
+﻿Lyrics for YouTube Music (v1.8.1)
 YouTube Music 웹에서 지난 2줄 · 현재 1줄 · 다음 2줄 싱크 가사를 보여주는 확장 프로그램
 
 ■ 새로 설치 (크롬 기준, 엣지·웨일도 동일)

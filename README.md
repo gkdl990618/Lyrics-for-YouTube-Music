@@ -3,7 +3,7 @@
 YouTube Music 웹(music.youtube.com)에서 **지난 2줄 · 현재 1줄 · 다음 2줄** 싱크 가사를 보여주는 크롬 확장 프로그램입니다.
 앨범커버 색 배경, 재생 컨트롤, 재생목록, 크롬 밖에 띄우는 PIP 창, 가사가 없을 때 AI(Google Gemini)로 가사·싱크 만들기를 지원합니다.
 
-- 버전: 1.8.0
+- 버전: 1.8.1
 - 지원 브라우저: Chrome · Edge · Whale (116 이상)
 - 개인용 프로젝트입니다. YouTube Music 공식 기능이 아니며, YouTube Music 화면 구조가 바뀌면 일부 기능이 멈출 수 있습니다.
 
