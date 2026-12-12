@@ -2,8 +2,10 @@
  * Lyrics for YouTube Music - background (service worker)
  * LRCLIB(https://lrclib.net)에서 싱크 가사를 찾아 content script에 돌려줌
  */
-importScripts('lyrics-core.js');
+importScripts('i18n-dict.js', 'i18n.js', 'lyrics-core.js');
 const C = self.YTM5Core;
+const T = self.YTM5I18n.T;
+self.YTM5I18n.init();
 
 const API = 'https://lrclib.net/api';
 const HEADERS = { 'Lrclib-Client': 'Lyrics-for-YouTube-Music/1.5 (personal use)' };
@@ -72,7 +74,7 @@ async function findLyrics(track) {
       synced: b.item.syncedLyrics,
       meta: meta(b.item),
       diff: b.diff,
-      warn: b.diff != null && b.diff > GOOD_DIFF ? `음원 길이가 ${b.diff}초 달라 싱크가 어긋날 수 있어요` : '',
+      warn: b.diff != null && b.diff > GOOD_DIFF ? T('음원 길이가 {n}초 달라 싱크가 어긋날 수 있어요', { n: b.diff }) : '',
     };
   }
 
@@ -106,7 +108,7 @@ async function findLyrics(track) {
   }
 
   if (okCalls === 0 && netErrors > 0) {
-    return { status: 'error', message: '가사 서버(LRCLIB)에 연결할 수 없어요', retry: true };
+    return { status: 'error', message: T('가사 서버(LRCLIB)에 연결할 수 없어요'), retry: true };
   }
   const b = C.pickBest(pool, duration);
   if (b && (!duration || b.diff <= MAX_DIFF)) return done(b);
@@ -252,18 +254,23 @@ function textOf(data) {
 }
 function friendly(status, msg) {
   msg = msg || '';
-  if ((status === 400 && /api.?key/i.test(msg)) || status === 401) return 'Gemini API 키가 올바르지 않아요. 설정에서 다시 확인해 주세요';
-  if (status === 403) return 'Gemini API를 쓸 권한이 없어요. API 키를 확인해 주세요';
-  if (status === 429) return 'Gemini 무료 사용량을 다 썼어요. 잠시 후(또는 내일) 다시 시도해 주세요';
-  if (status === 400 && /(youtube|video|url|private|unlisted)/i.test(msg)) return '이 영상은 AI가 열어볼 수 없어요 (공개된 YouTube 영상만 가능)';
-  if (status >= 500) return 'Gemini 서버가 잠시 응답하지 않아요. 잠시 후 다시 시도해 주세요';
-  if (status === 0) return 'Gemini에 연결하지 못했어요' + (msg ? ` (${msg})` : '');
-  return 'AI 가사를 만들지 못했어요' + (msg ? `: ${msg}` : ` (HTTP ${status})`);
+  const detail = msg ? ' (' + msg.replace(/\s+/g, ' ').slice(0, 140) + ')' : '';
+  if ((status === 400 && /api.?key/i.test(msg)) || status === 401) return T('Gemini API 키가 올바르지 않아요. 설정에서 다시 확인해 주세요') + detail;
+  if (status === 403) return T('Gemini API를 쓸 권한이 없어요. API 키를 확인해 주세요') + detail;
+  if (status === 429) return T('Gemini 무료 사용량을 다 썼어요. 잠시 후(또는 내일) 다시 시도해 주세요');
+  if (status === 400 && /(youtube|video|url|private|unlisted)/i.test(msg)) return T('이 영상은 AI가 열어볼 수 없어요 (공개된 YouTube 영상만 가능)');
+  if (status >= 500) return T('Gemini 서버가 잠시 응답하지 않아요. 잠시 후 다시 시도해 주세요');
+  if (status === 0) return T('Gemini에 연결하지 못했어요') + detail;
+  return T('AI 가사를 만들지 못했어요') + (msg ? detail : ` (HTTP ${status})`);
+}
+// 붙여넣을 때 섞인 따옴표·공백·줄바꿈 제거 (키 형식은 AIza…, AQ.… 등 여러 가지라 형식은 따지지 않음)
+function cleanKey(k) {
+  return String(k || '').trim().replace(/^["'`]+|["'`]+$/g, '').replace(/\s+/g, '');
 }
 async function getGeminiSettings() {
   const v = await chrome.storage.local.get(['geminiKey', 'geminiModel']);
   const models = [...new Set([String(v.geminiModel || '').trim(), ...DEFAULT_MODELS].filter(Boolean))];
-  return { key: String(v.geminiKey || '').trim(), models };
+  return { key: cleanKey(v.geminiKey), models };
 }
 
 // 스트리밍 요청: 줄이 만들어지는 대로 onText(지금까지의 전체 글) 호출
@@ -314,7 +321,7 @@ async function aiLyrics(track, known, tabId, jobKey) {
     try { await chrome.runtime.openOptionsPage(); } catch (e) { /* 무시 */ }
     return { status: 'nokey' };
   }
-  if (!track || !track.videoId) return { status: 'error', message: '영상 주소가 없어요' };
+  if (!track || !track.videoId) return { status: 'error', message: T('영상 주소가 없어요') };
   const align = Array.isArray(known) && known.length >= 2;
   const parts = [
     { file_data: { file_uri: 'https://www.youtube.com/watch?v=' + track.videoId } },
@@ -344,7 +351,7 @@ async function aiLyrics(track, known, tabId, jobKey) {
       try {
         r = await geminiStream(key, model, { contents: [{ role: 'user', parts }], generationConfig: GEN_CONFIGS[ci] }, onText);
       } catch (e) {
-        last = { status: 0, msg: e && e.name === 'AbortError' ? '응답 시간 초과' : String((e && e.message) || e) };
+        last = { status: 0, msg: e && e.name === 'AbortError' ? T('응답 시간 초과') : String((e && e.message) || e) };
         break;
       }
       if (r.ok) {
@@ -352,7 +359,7 @@ async function aiLyrics(track, known, tabId, jobKey) {
         let out = C.aiToLrc(r.text, track.duration);
         if (out && out.status === 'synced' && align) out.synced = C.applyKnownText(out.synced, known);
         if (out) return Object.assign(out, { model, mode: align ? 'align' : 'transcribe' });
-        last = { status: 200, msg: 'AI 응답에서 가사를 읽지 못했어요. 다시 시도해 주세요' };
+        last = { status: 200, msg: T('AI 응답에서 가사를 읽지 못했어요. 다시 시도해 주세요') };
         break;
       }
       const msg = (r.data && r.data.error && r.data.error.message) || '';
@@ -368,24 +375,72 @@ async function aiLyrics(track, known, tabId, jobKey) {
   return { status: 'error', message: last.status === 200 ? last.msg : friendly(last.status, last.msg) };
 }
 
+// 연결 테스트: ① 키 확인(모델 목록 — 생성 없이 바로 응답) → ② 실제 응답(생각 최소, 짧게).
+// 단계마다 testProgress 메시지를 보내 화면에 진행 상황 표시
 async function geminiTest(key) {
   const s = await getGeminiSettings();
-  const k = String(key || s.key || '').trim();
-  if (!k) return { ok: false, message: 'API 키를 입력해 주세요' };
+  const k = cleanKey(key || s.key);
+  if (!k) return { ok: false, step: 1, message: T('API 키를 입력해 주세요') };
+  const t0 = Date.now();
+  const progress = (step, model) => { try { chrome.runtime.sendMessage({ type: 'testProgress', step, model }).catch(() => {}); } catch (e) { /* 받는 곳 없음 */ } };
+  progress(1);
+  let r;
+  try {
+    const res = await fetch(GEMINI.replace(/\/$/, '') + '?pageSize=100', { headers: { 'x-goog-api-key': k }, signal: AbortSignal.timeout(12000) });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* 빈 응답 */ }
+    r = { ok: res.ok, status: res.status, data };
+  } catch (e) {
+    return { ok: false, step: 1, message: friendly(0, e && e.name === 'TimeoutError' ? T('응답 시간 초과') : String((e && e.message) || e)) };
+  }
+  if (!r.ok) return { ok: false, step: 1, message: friendly(r.status, (r.data && r.data.error && r.data.error.message) || '') };
+  const keyMs = Date.now() - t0;
+  const remembered = (await chrome.storage.local.get('geminiCfg')).geminiCfg || {};
   let last = { status: 0, msg: '' };
   for (const model of s.models) {
-    try {
-      const r = await geminiCall(k, model, { contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }] }, 30000);
-      if (r.ok) return { ok: true, model };
+    progress(2, model);
+    const start = Math.max(0, Math.min(GEN_CONFIGS.length - 1, remembered[model] | 0));
+    for (let ci = start; ci < GEN_CONFIGS.length; ci++) {
+      try {
+        r = await geminiCall(k, model, {
+          contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }],
+          generationConfig: Object.assign({}, GEN_CONFIGS[ci], { maxOutputTokens: 64 }),
+        }, 20000);
+      } catch (e) {
+        last = { status: 0, msg: e && e.name === 'TimeoutError' ? T('응답 시간 초과') : String((e && e.message) || e) };
+        break; // 다음 모델
+      }
+      if (r.ok) {
+        if ((remembered[model] | 0) !== ci) { remembered[model] = ci; chrome.storage.local.set({ geminiCfg: remembered }); }
+        return { ok: true, model, ms: Date.now() - t0, keyMs };
+      }
       last = { status: r.status, msg: (r.data && r.data.error && r.data.error.message) || '' };
-      if (r.status === 400 || r.status === 401 || r.status === 403) break;
-    } catch (e) {
-      last = { status: 0, msg: String((e && e.message) || e) };
-      break;
+      if (r.status === 401 || r.status === 403) return { ok: false, step: 2, message: friendly(r.status, last.msg) };
+      if (r.status === 400 && !/api.?key/i.test(last.msg)) continue; // 이 모델이 모르는 설정 → 다음 설정
+      if (r.status === 400) return { ok: false, step: 2, message: friendly(r.status, last.msg) };
+      break; // 404(모델 없음)·429·5xx → 다음 모델
     }
   }
-  return { ok: false, message: friendly(last.status, last.msg) };
+  return { ok: false, step: 2, message: friendly(last.status, last.msg) };
 }
+
+// 최신 버전 확인 (GitHub Releases)
+const REPO = 'gkdl990618/Lyrics-for-YouTube-Music';
+async function checkUpdate() {
+  try {
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return { ok: false, message: T('업데이트 정보를 가져오지 못했어요') + ` (HTTP ${res.status})` };
+    const d = await res.json();
+    const latest = String(d.tag_name || '').replace(/^v/i, '');
+    const cur = chrome.runtime.getManifest().version;
+    const zip = (d.assets || []).find((a) => /\.zip$/i.test(a.name || ''));
+    return { ok: true, latest, current: cur, newer: C.versionNewer(latest, cur), url: d.html_url || `https://github.com/${REPO}/releases/latest`, zip: zip ? zip.browser_download_url : '' };
+  } catch (e) {
+    return { ok: false, message: T('업데이트 정보를 가져오지 못했어요') };
+  }
+}
+// 패널에서 여는 주소 (정해진 곳만)
+const OPEN_OK = /^https:\/\/(github\.com\/gkdl990618\/|scholar\.google\.com\/citations\?|aistudio\.google\.com\/)/;
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
@@ -395,6 +450,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === 'geminiTest') {
     geminiTest(msg.key).then(sendResponse).catch((e) => sendResponse({ ok: false, message: String((e && e.message) || e) }));
+    return true;
+  }
+  if (msg.type === 'checkUpdate') {
+    checkUpdate().then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'openUrl') {
+    if (!OPEN_OK.test(String(msg.url || ''))) { sendResponse({ ok: false }); return; }
+    const tabArg = { url: msg.url };
+    if (sender && sender.tab) { tabArg.index = sender.tab.index + 1; tabArg.openerTabId = sender.tab.id; }
+    chrome.tabs.create(tabArg).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
     return true;
   }
   if (msg.type === 'openOptions') {

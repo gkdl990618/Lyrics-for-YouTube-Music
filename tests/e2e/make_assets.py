@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
 
 # 1) 가짜 서버용 인증서 (테스트에서만 사용, 저장소에는 올리지 않음)
-hosts = ["music.youtube.com", "lrclib.net", "lh3.googleusercontent.com", "i.ytimg.com", "generativelanguage.googleapis.com"]
+hosts = ["music.youtube.com", "lrclib.net", "lh3.googleusercontent.com", "i.ytimg.com", "generativelanguage.googleapis.com", "api.github.com", "github.com", "scholar.google.com", "aistudio.google.com"]
 subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem",
                 "-days", "30", "-subj", "/CN=test", "-addext", "subjectAltName=" + ",".join("DNS:" + h for h in hosts)],
                check=True, capture_output=True)

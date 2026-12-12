@@ -43,9 +43,9 @@ LAYOUT_JS = """(d) => { const w = d.defaultView, r = d.querySelector('#ytm5-root
 udd = tempfile.mkdtemp()
 with sync_playwright() as p:
     ctx = p.chromium.launch_persistent_context(
-        udd, executable_path=os.environ.get("CHROME_PATH", "/usr/bin/google-chrome"), headless=False, no_viewport=True,
+        udd, executable_path=os.environ.get("CHROME_PATH", "/usr/bin/google-chrome"), headless=False, no_viewport=True, locale="ko-KR",
         args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}",
-              "--host-resolver-rules=MAP music.youtube.com 127.0.0.1, MAP lrclib.net 127.0.0.1, MAP lh3.googleusercontent.com 127.0.0.1, MAP i.ytimg.com 127.0.0.1, MAP generativelanguage.googleapis.com 127.0.0.1",
+              "--host-resolver-rules=MAP music.youtube.com 127.0.0.1, MAP lrclib.net 127.0.0.1, MAP lh3.googleusercontent.com 127.0.0.1, MAP i.ytimg.com 127.0.0.1, MAP generativelanguage.googleapis.com 127.0.0.1, MAP api.github.com 127.0.0.1, MAP github.com 127.0.0.1, MAP scholar.google.com 127.0.0.1, MAP aistudio.google.com 127.0.0.1",
               "--ignore-certificate-errors", "--no-proxy-server", "--autoplay-policy=no-user-gesture-required", "--lang=ko-KR"])
     page = ctx.pages[0] if ctx.pages else ctx.new_page()
     errors = []
@@ -283,7 +283,9 @@ with sync_playwright() as p:
     check("설정 창: 잘못된 키 → 오류 안내", "키가 올바르지" in opt.text_content("#msg"), opt.text_content("#msg"))
     opt.fill("#key", "TESTKEY"); opt.click("#save"); opt.click("#test")
     opt.wait_for_function("() => document.getElementById('msg').textContent.includes('연결 성공')", timeout=8000)
-    check("설정 창: 올바른 키 저장 + 연결 테스트 성공", True)
+    st_ok = opt.evaluate("[...document.querySelectorAll('.step')].map(e => e.className)")
+    check("설정 창: 올바른 키 저장 + 연결 테스트 성공 (1단계 키 확인 ✓ → 2단계 AI 응답 ✓)", st_ok == ["step done", "step done"], st_ok)
+    check("설정 창에 키 형식(AIza…) 안내 없음", "AIza" not in opt.content(), "")
     opt.screenshot(path=f"{SHOTS}/11_options.png", full_page=True)
     opt.close(); page.bring_to_front()
     page.click("#ytm5-root .ytm5-aibtn")
@@ -423,6 +425,80 @@ with sync_playwright() as p:
     check("Alt+Enter = 다음 줄이 지금 시작 (보정 지점 추가 → 3곳, 같은 줄을 다시 맞추면 교체)", "3곳" in page.text_content("#ytm5-root .ytm5-offset"), page.text_content("#ytm5-root .ytm5-offset"))
     page.hover("#ytm5-root .ytm5-header"); page.click("#ytm5-root button[data-act=reset]"); page.wait_for_timeout(200)
     check("↺ 로 전부 초기화", page.text_content("#ytm5-root .ytm5-offset") == "싱크 0.0초")
+
+    print("[설정 패널]")
+    page.evaluate("document.querySelector('video').pause()")
+    order = page.evaluate("[...document.querySelectorAll('#ytm5-root .ytm5-ctrl-right > *')].map(e => e.dataset.act || e.className)")
+    check("설정 버튼: 재생목록 화살표 바로 오른쪽, 다른 아이콘 버튼과 같은 모양", order[-2:] == ["list", "settings"] and page.get_attribute("#ytm5-root [data-act=settings]", "class") == page.get_attribute("#ytm5-root [data-act=mute]", "class").replace(" ytm5-on-soft", ""), order)
+    page.click("#ytm5-root [data-act=settings]"); page.wait_for_timeout(300)
+    rb = page.locator("#ytm5-root").bounding_box(); pb2 = page.locator("#ytm5-root .ytm5-setpanel").bounding_box()
+    tabs = page.evaluate("[...document.querySelectorAll('#ytm5-root .ytm5-sp-tab')].map(e => e.textContent)")
+    check(f"설정 버튼 → 패널 전체를 덮는 설정 화면, 탭 {tabs}", pb2 and abs(pb2["width"] - rb["width"]) < 2 and abs(pb2["height"] - rb["height"]) < 2 and tabs == ["믹서", "AI · API", "언어", "프로그램 정보"], (rb, pb2))
+    page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/24_settings_mixer.png")
+    page.click("#ytm5-root .ytm5-sp-chip[data-preset=bass]"); page.wait_for_timeout(500)
+    mx = page.evaluate("(() => { const r = document.querySelector('#ytm5-root'); return { st: r.dataset.mixer, vals: [...r.querySelectorAll('.ytm5-sp-eq .ytm5-sp-val')].map(e => e.textContent), on: r.querySelector('.ytm5-sp-chip.ytm5-on').dataset.preset }; })()")
+    check(f"믹서: '저음 강화' → 이퀄라이저 적용 중 ({', '.join(mx['vals'][:2])}…)", mx["st"] == "on" and mx["vals"][:2] == ["+6 dB", "+4 dB"] and mx["on"] == "bass", mx)
+    page.evaluate("document.querySelector('video').play()"); page.wait_for_timeout(700)
+    t_a = page.evaluate("document.querySelector('video').currentTime"); page.wait_for_timeout(600); t_b = page.evaluate("document.querySelector('video').currentTime")
+    page.evaluate("document.querySelector('video').pause()")
+    check("믹서를 켠 뒤에도 재생 계속", t_b > t_a + 0.3, (t_a, t_b))
+    bb = page.locator("#ytm5-root .ytm5-sp-eq input[data-band='4']").bounding_box()
+    page.mouse.click(bb["x"] + bb["width"] - 2, bb["y"] + bb["height"] / 2); page.wait_for_timeout(300)
+    v14 = page.evaluate("document.querySelectorAll('#ytm5-root .ytm5-sp-eq .ytm5-sp-val')[4].textContent")
+    check(f"믹서: 14kHz 막대를 끝까지 → {v14}, 프리셋 표시 해제", v14 == "+12 dB" and page.locator("#ytm5-root .ytm5-sp-chip.ytm5-on").count() == 0, v14)
+    page.click("#ytm5-root [data-sp=mix-reset]"); page.wait_for_timeout(300)
+    check("믹서: 초기화 → 모두 0 dB, '기본' 선택", page.evaluate("[...document.querySelectorAll('#ytm5-root .ytm5-sp-eq .ytm5-sp-val')].slice(0, 5).every(e => e.textContent === '0 dB')") and page.get_attribute("#ytm5-root .ytm5-sp-chip.ytm5-on", "data-preset") == "flat")
+
+    page.click("#ytm5-root .ytm5-sp-tab[data-tab=ai]"); page.wait_for_timeout(200)
+    check("AI · API 탭: 키 등록 상태", "등록됨" in page.text_content("#ytm5-root .ytm5-sp-page[data-page=ai] .ytm5-sp-big"))
+    with ctx.expect_page(timeout=8000) as pinfo2:
+        page.click("#ytm5-root [data-sp=open-options]")
+    opt2 = pinfo2.value; opt2.wait_for_load_state()
+    check("'API 키 입력 · 관리' → 설정 페이지 열림", "options.html" in opt2.url, opt2.url)
+    opt2.close(); page.bring_to_front()
+    page.click("#ytm5-root [data-sp=test]")
+    page.wait_for_function("() => document.querySelector('#ytm5-root .ytm5-sp-page[data-page=ai] .ytm5-sp-note').className.includes('ytm5-ok')", timeout=8000)
+    check("패널에서 연결 테스트 → 성공 (모델·걸린 시간 표시)", "연결 성공 (gemini-flash-latest" in page.text_content("#ytm5-root .ytm5-sp-page[data-page=ai] .ytm5-sp-note"), page.text_content("#ytm5-root .ytm5-sp-page[data-page=ai] .ytm5-sp-note"))
+
+    page.click("#ytm5-root .ytm5-sp-tab[data-tab=info]")
+    page.wait_for_function("() => document.querySelector('#ytm5-root .ytm5-sp-page[data-page=info] .ytm5-sp-note').textContent.includes('9.9.9')", timeout=8000)
+    info = page.evaluate("(() => { const p = document.querySelector('#ytm5-root .ytm5-sp-page[data-page=info]'); return { txt: p.textContent, dl: getComputedStyle(p.querySelector('[data-sp=download]')).display }; })()")
+    check("프로그램 정보: 버전 · 만든이 · 다운로드 사이트 + 새 버전(v9.9.9) 알림", "v1.8.0" in info["txt"] and "Yoo Donghyeon" in info["txt"] and "github.com/gkdl990618/Lyrics-for-YouTube-Music" in info["txt"] and info["dl"] != "none", info)
+    page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/25_settings_info.png")
+    openlog = lambda: json.loads(page.evaluate("fetch('https://lrclib.net/_openlog').then(r=>r.text())"))
+    n_tabs = len(ctx.pages)
+    page.click("#ytm5-root [data-sp=download]"); page.wait_for_timeout(1200)
+    check("'새 버전 받기' → 새 버전 zip 주소 열기", any("/releases/download/v9.9.9/" in u for u in openlog()), openlog())
+    page.bring_to_front()
+    for _ in range(4): page.click("#ytm5-root .ytm5-sp-author"); page.wait_for_timeout(700)
+    page.wait_for_timeout(800)
+    check("이름을 천천히 누르면 아무 일 없음", not any("scholar" in u for u in openlog()))
+    page.wait_for_timeout(1500)
+    t_egg = page.evaluate("Date.now()")
+    for _ in range(5): page.click("#ytm5-root .ytm5-sp-author"); page.wait_for_timeout(80)
+    t_egg = page.evaluate("Date.now()") - t_egg
+    page.wait_for_timeout(1500)
+    check(f"이스터에그: 'Yoo Donghyeon'을 빠르게 5번({t_egg}ms) → Google Scholar 프로필", any(u.startswith("scholar.google.com/citations?user=shmOD5IAAAAJ") for u in openlog()), openlog())
+    for pg in ctx.pages[n_tabs:]:
+        pg.close()
+    page.bring_to_front()
+
+    page.click("#ytm5-root .ytm5-sp-tab[data-tab=lang]"); page.click("#ytm5-root .ytm5-sp-lang[data-lang=en]"); page.wait_for_timeout(600)
+    en = page.evaluate("(() => { const r = document.querySelector('#ytm5-root'); return { tabs: [...r.querySelectorAll('.ytm5-sp-tab')].map(e => e.textContent), list: r.querySelector('[data-act=list] span').textContent, set: r.querySelector('[data-act=settings]').title, next: r.querySelector('[data-act=next]').title }; })()")
+    check(f"언어 → English: 패널 글자 바로 바뀜 ({en['tabs']}, {en['list']})", en["tabs"] == ["Mixer", "AI · API", "Language", "About"] and en["list"] == "Queue" and en["next"] == "Next", en)
+    with ctx.expect_page(timeout=8000) as pinfo3:
+        page.click("#ytm5-root .ytm5-sp-tab[data-tab=ai]"); page.click("#ytm5-root [data-sp=open-options]")
+    opt3 = pinfo3.value; opt3.wait_for_load_state(); opt3.wait_for_timeout(400)
+    check("설정 페이지도 영어", "Get a Gemini API key" in opt3.text_content("body") and opt3.get_attribute("#key", "placeholder") == "Paste your API key", opt3.text_content("h2"))
+    opt3.close(); page.bring_to_front()
+    for code, word in (("es", "Mezclador"), ("ja", "ミキサー"), ("zh", "混音器")):
+        page.click("#ytm5-root .ytm5-sp-tab:nth-child(3)"); page.click(f"#ytm5-root .ytm5-sp-lang[data-lang={code}]"); page.wait_for_timeout(400)
+        check(f"언어 → {code}: '{word}'", page.text_content("#ytm5-root .ytm5-sp-tab[data-tab=mixer]") == word, page.text_content("#ytm5-root .ytm5-sp-tab[data-tab=mixer]"))
+    page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/26_settings_zh.png")
+    page.click("#ytm5-root .ytm5-sp-lang[data-lang=ko]"); page.wait_for_timeout(400)
+    check("언어 → 한국어로 복귀", page.text_content("#ytm5-root .ytm5-sp-tab[data-tab=mixer]") == "믹서" and page.get_attribute("#ytm5-root [data-act=next]", "title") == "다음 곡")
+    page.keyboard.press("Escape"); page.wait_for_timeout(200)
+    check("Esc → 설정 닫힘", page.locator("#ytm5-root .ytm5-setpanel").bounding_box() is None)
 
     print("[창 크기: 탭 안]")
     page.evaluate("playIndex(0)"); wait_lyrics(page, "A-")

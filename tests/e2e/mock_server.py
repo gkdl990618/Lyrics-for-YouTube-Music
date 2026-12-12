@@ -31,6 +31,8 @@ DB = [
 n = lambda s: (s or "").lower().replace(" ", "")
 API_LOG = []
 GEM_LOG = []
+UPD_LOG = []
+OPEN_LOG = []
 GEM_LRC = {
   "v4": "```\n[00:02.00]AI-1 인공지능이 만든 첫 줄\n[00:06.50]AI-2 둘째 줄\n00:11.2 AI-3 괄호 없는 형식\n[00:15.00]\n[00:18.00]AI-5 다섯째 줄\n```",
   "v1": "[00:03.00]AI-V1 다시 만든 가사\n[00:08.00]AI-V1 둘째 줄",
@@ -151,9 +153,25 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(MOBILE_LOG), "application/json")
             if u.path == "/_gemlog":
                 return self.send(200, json.dumps(GEM_LOG), "application/json")
+            if u.path == "/_openlog":
+                return self.send(200, json.dumps(OPEN_LOG), "application/json")
             if u.path == "/_artlog":
                 return self.send(200, json.dumps(ART_LOG), "application/json")
             return self.send(404, "{}", "application/json")
+        if host == "generativelanguage.googleapis.com" and u.path == "/v1beta/models":  # 연결 테스트 1단계 (키 확인)
+            GEM_LOG.append(dict(model="(list)", uri=None, key=self.headers.get("x-goog-api-key"), low=False, level=None, stream=False, align=False, list=True))
+            if self.headers.get("x-goog-api-key") != "TESTKEY":
+                return self.send(400, json.dumps({"error": {"message": "API key not valid. Please pass a valid API key."}}), "application/json")
+            return self.send(200, json.dumps({"models": [{"name": "models/gemini-flash-latest"}]}), "application/json")
+        if host == "api.github.com":  # 업데이트 확인
+            UPD_LOG.append(u.path)
+            if u.path == "/repos/gkdl990618/Lyrics-for-YouTube-Music/releases/latest":
+                return self.send(200, json.dumps({"tag_name": "v9.9.9", "html_url": "https://github.com/gkdl990618/Lyrics-for-YouTube-Music/releases/tag/v9.9.9",
+                    "assets": [{"name": "lyrics-for-youtube-music-v9.9.9.zip", "browser_download_url": "https://github.com/gkdl990618/Lyrics-for-YouTube-Music/releases/download/v9.9.9/lyrics-for-youtube-music-v9.9.9.zip"}]}), "application/json")
+            return self.send(404, "{}", "application/json")
+        if host in ("github.com", "scholar.google.com", "aistudio.google.com"):  # 패널에서 여는 페이지 (열린 주소만 확인)
+            OPEN_LOG.append(host + self.path)
+            return self.send(200, "<html><body>opened</body></html>", "text/html; charset=utf-8")
         if host == "lh3.googleusercontent.com" or host == "i.ytimg.com":
             ART_LOG.append(self.path)
             name = "cover_dark.png" if "dark" in u.path else "cover_bright.png" if "bright" in u.path else "thumb_4x3.png"

@@ -39,57 +39,72 @@
   .ok { color: #1a8a3a; } .err { color: #c3002f; }
   code { background: #f0f0f4; padding: 1px 6px; border-radius: 5px; font-size: 13px; }
   a { color: #c3002f; }
+  #steps { margin-top: 14px; display: grid; gap: 6px; font-size: 14px; }
+  #steps[hidden] { display: none; }
+  .step { display: flex; align-items: center; gap: 8px; color: #6b6b73; }
+  .step .sv { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #cfcfd6; flex: none; }
+  .step.run { color: inherit; } .step.run .dot { background: #e0a000; animation: blink 0.9s infinite alternate; }
+  .step.done { color: inherit; } .step.done .dot { background: #1a8a3a; }
+  .step.fail { color: #c3002f; } .step.fail .dot { background: #c3002f; }
+  @keyframes blink { from { opacity: 1; } to { opacity: 0.3; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Lyrics for YouTube Music · 설정</h1>
-  <div class="muted">가사를 찾지 못한 곡을 AI(Google Gemini)가 직접 듣고 싱크 가사를 만들 때 필요한 설정입니다.</div>
+  <h1><span>Lyrics for YouTube Music</span> · <span data-i18n="설정">설정</span></h1>
+  <div class="muted" data-i18n="가사를 찾지 못한 곡을 AI(Google Gemini)가 직접 듣고 싱크 가사를 만들 때 필요한 설정입니다.">가사를 찾지 못한 곡을 AI(Google Gemini)가 직접 듣고 싱크 가사를 만들 때 필요한 설정입니다.</div>
 
   <div class="card">
-    <h2>1. Gemini API 키 발급 (무료, 1분)</h2>
+    <h2 data-i18n="1. Gemini API 키 발급 (무료, 1분)">1. Gemini API 키 발급 (무료, 1분)</h2>
     <ol>
-      <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio의 API 키 페이지</a>를 열고 Google 계정으로 로그인</li>
-      <li><b>API 키 만들기</b> (Create API key) 버튼 클릭</li>
-      <li>만들어진 키(<code>AIza…</code>로 시작)를 복사해서 아래에 붙여넣기</li>
+      <li data-i18n-html="&lt;a href=&quot;https://aistudio.google.com/apikey&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;Google AI Studio의 API 키 페이지&lt;/a&gt;를 열고 Google 계정으로 로그인"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio의 API 키 페이지</a>를 열고 Google 계정으로 로그인</li>
+      <li data-i18n-html="&lt;b&gt;API 키 만들기&lt;/b&gt; (Create API key) 버튼 클릭"><b>API 키 만들기</b> (Create API key) 버튼 클릭</li>
+      <li data-i18n="만들어진 키를 복사해서 아래에 붙여넣기">만들어진 키를 복사해서 아래에 붙여넣기</li>
     </ol>
     <div class="muted">
-      · 무료 등급은 하루 YouTube 영상 8시간 분량까지 분석할 수 있어요 (4분 곡 약 120곡).<br>
-      · 무료 등급에서는 보낸 내용(영상 주소·요청 문장)이 Google 서비스 개선에 쓰일 수 있어요.<br>
-      · 키는 이 컴퓨터의 크롬 확장 프로그램 저장소에만 보관되고, Google 서버로만 전송됩니다.
+      <span data-i18n="· 무료 등급은 하루 YouTube 영상 8시간 분량까지 분석할 수 있어요 (4분 곡 약 120곡).">· 무료 등급은 하루 YouTube 영상 8시간 분량까지 분석할 수 있어요 (4분 곡 약 120곡).</span><br>
+      <span data-i18n="· 무료 등급에서는 보낸 내용(영상 주소·요청 문장)이 Google 서비스 개선에 쓰일 수 있어요.">· 무료 등급에서는 보낸 내용(영상 주소·요청 문장)이 Google 서비스 개선에 쓰일 수 있어요.</span><br>
+      <span data-i18n="· 키는 이 컴퓨터의 크롬 확장 프로그램 저장소에만 보관되고, Google 서버로만 전송됩니다.">· 키는 이 컴퓨터의 크롬 확장 프로그램 저장소에만 보관되고, Google 서버로만 전송됩니다.</span>
     </div>
 
-    <label for="key">Gemini API 키</label>
+    <label for="key" data-i18n="Gemini API 키">Gemini API 키</label>
     <div class="row">
-      <input id="key" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
-      <button id="show" type="button">보기</button>
+      <input id="key" type="password" data-i18n-ph="API 키 붙여넣기" placeholder="API 키 붙여넣기" autocomplete="off" spellcheck="false">
+      <button id="show" type="button" data-i18n="보기">보기</button>
     </div>
 
-    <label for="model">모델 (비워 두면 자동)</label>
+    <label for="model" data-i18n="모델 (비워 두면 자동)">모델 (비워 두면 자동)</label>
     <input id="model" type="text" placeholder="gemini-flash-latest" autocomplete="off" spellcheck="false">
-    <div class="muted">자동: gemini-flash-latest → gemini-2.5-flash → gemini-flash-lite-latest 순서로, 안 되면 다음 모델을 씁니다.</div>
+    <div class="muted" data-i18n="자동: gemini-flash-latest → gemini-2.5-flash → gemini-flash-lite-latest 순서로, 안 되면 다음 모델을 씁니다.">자동: gemini-flash-latest → gemini-2.5-flash → gemini-flash-lite-latest 순서로, 안 되면 다음 모델을 씁니다.</div>
 
-    <label class="check"><input id="auto" type="checkbox" checked> 싱크 가사가 없으면 AI를 자동으로 실행</label>
-    <div class="muted">켜 두면 버튼을 누르지 않아도 됩니다. 가사 글이 있으면 타이밍만 맞추고, 없으면 받아 적습니다.</div>
+    <label class="check"><input id="auto" type="checkbox" checked> <span data-i18n="싱크 가사가 없으면 AI를 자동으로 실행">싱크 가사가 없으면 AI를 자동으로 실행</span></label>
+    <div class="muted" data-i18n="켜 두면 버튼을 누르지 않아도 됩니다. 가사 글이 있으면 타이밍만 맞추고, 없으면 받아 적습니다.">켜 두면 버튼을 누르지 않아도 됩니다. 가사 글이 있으면 타이밍만 맞추고, 없으면 받아 적습니다.</div>
 
     <div class="actions">
-      <button id="save" class="primary" type="button">저장</button>
-      <button id="test" type="button">연결 테스트</button>
+      <button id="save" class="primary" type="button" data-i18n="저장">저장</button>
+      <button id="test" type="button" data-i18n="연결 테스트">연결 테스트</button>
+    </div>
+    <div id="steps" hidden>
+      <div id="step1" class="step"><span class="dot"></span><span data-i18n="1단계 · API 키 확인">1단계 · API 키 확인</span><span class="sv"></span></div>
+      <div id="step2" class="step"><span class="dot"></span><span data-i18n="2단계 · AI 응답 확인">2단계 · AI 응답 확인</span><span class="sv"></span></div>
     </div>
     <div id="msg"></div>
   </div>
 
   <div class="card">
-    <h2>2. 사용 방법</h2>
+    <h2 data-i18n="2. 사용 방법">2. 사용 방법</h2>
     <ol>
-      <li>가사는 ① YouTube Music 자체 싱크 가사 → ② LRCLIB 싱크 가사(가수 일치) → ③ 싱크 없는 가사 글 + AI 타이밍 → ④ AI 받아쓰기 순서로 찾습니다.</li>
-      <li>자동 실행을 끈 경우: 패널의 <b>✨ AI로 싱크 맞추기</b> / <b>✨ AI로 가사 만들기</b> 버튼을 누릅니다.</li>
-      <li>가사가 있지만 틀린 경우에는 패널 위쪽에 마우스를 올리고 <b>✨ AI</b> 버튼을 누릅니다.</li>
-      <li>보통 30초~1분 뒤 가사가 나타나고, 곡별로 저장되어 다음부터는 바로 나옵니다.</li>
-      <li>AI 가사는 틀린 부분이나 타이밍 차이가 있을 수 있어요. 타이밍은 ◀ 늦게 / 빠르게 ▶로 맞추고, 마음에 안 들면 <b>AI 가사 지우기</b>를 누르세요.</li>
+      <li data-i18n="가사는 ① YouTube Music 자체 가사 → ② LRCLIB 싱크 가사(가수 일치) → ③ 싱크 없는 가사 글 + AI 타이밍 → ④ AI 받아쓰기 순서로 찾습니다.">가사는 ① YouTube Music 자체 가사 → ② LRCLIB 싱크 가사(가수 일치) → ③ 싱크 없는 가사 글 + AI 타이밍 → ④ AI 받아쓰기 순서로 찾습니다.</li>
+      <li data-i18n-html="자동 실행을 끈 경우: 패널의 &lt;b&gt;✨ AI로 싱크 맞추기&lt;/b&gt; / &lt;b&gt;✨ AI로 가사 만들기&lt;/b&gt; 버튼을 누릅니다.">자동 실행을 끈 경우: 패널의 <b>✨ AI로 싱크 맞추기</b> / <b>✨ AI로 가사 만들기</b> 버튼을 누릅니다.</li>
+      <li data-i18n-html="가사가 있지만 틀린 경우에는 패널 위쪽에 마우스를 올리고 &lt;b&gt;✨ AI&lt;/b&gt; 버튼을 누릅니다.">가사가 있지만 틀린 경우에는 패널 위쪽에 마우스를 올리고 <b>✨ AI</b> 버튼을 누릅니다.</li>
+      <li data-i18n="보통 30초~1분 뒤 가사가 나타나고, 곡별로 저장되어 다음부터는 바로 나옵니다.">보통 30초~1분 뒤 가사가 나타나고, 곡별로 저장되어 다음부터는 바로 나옵니다.</li>
+      <li data-i18n-html="AI 가사는 틀린 부분이나 타이밍 차이가 있을 수 있어요. 타이밍은 ◀ 늦게 / 빠르게 ▶로 맞추고, 마음에 안 들면 &lt;b&gt;AI 가사 지우기&lt;/b&gt;를 누르세요.">AI 가사는 틀린 부분이나 타이밍 차이가 있을 수 있어요. 타이밍은 ◀ 늦게 / 빠르게 ▶로 맞추고, 마음에 안 들면 <b>AI 가사 지우기</b>를 누르세요.</li>
     </ol>
   </div>
 </div>
+<script src="i18n-dict.js"></script>
+<script src="i18n.js"></script>
 <script src="options.js"></script>
 </body>
 </html>

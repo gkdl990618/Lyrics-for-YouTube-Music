@@ -9,6 +9,12 @@
   window.__ytm5Loaded = true;
 
   const C = window.YTM5Core;
+  const I18N = window.YTM5I18n;
+  const T = I18N.T;
+  // 고정된 글자(버튼 이름·설명)는 등록해 두고, 언어를 바꾸면 한 번에 다시 씀
+  const BOUND = [];
+  function bindT(node, prop, ko) { BOUND.push([node, prop, ko]); node[prop] = T(ko); return node; }
+  function applyStaticLang() { for (const [n, p, k] of BOUND) n[p] = T(k); }
   const STEP = 0.5;   // 싱크 버튼 1회 = 0.5초
   const FINE = 0.1;   // Shift 누르고 클릭 = 0.1초
   const PIP_W = 660;
@@ -65,7 +71,7 @@
   }
   function btn(text, title, act) {
     const b = el('button', 'ytm5-btn', text);
-    b.type = 'button'; b.title = title; b.dataset.act = act; b.tabIndex = -1;
+    b.type = 'button'; bindT(b, 'title', title); b.dataset.act = act; b.tabIndex = -1;
     return b;
   }
 
@@ -80,10 +86,10 @@
 
   const main = el('div', 'ytm5-main');
   const header = el('div', 'ytm5-header');
-  header.title = '드래그해서 이동 · 더블클릭하면 원래 위치';
+  bindT(header, 'title', '드래그해서 이동 · 더블클릭하면 원래 위치');
   const trackEl = el('span', 'ytm5-track', '');
   const controls = el('div', 'ytm5-controls');
-  const offEl = el('span', 'ytm5-offset', '싱크 0.0초');
+  const offEl = el('span', 'ytm5-offset', T('싱크 {s}초', { s: '0.0' }));
   const pipBtn = btn('⧉ PIP', '크롬 밖으로 꺼내기 (Alt+P)', 'pip');
   const aiHdrBtn = btn('✨ AI', 'AI(Gemini)가 노래를 듣고 가사 새로 만들기', 'ai');
   const lateBtn = btn('◀ 늦게', '가사를 0.5초 늦게 (Alt+[ · Shift+클릭: 0.1초)', 'late');
@@ -98,7 +104,7 @@
     btn('✕', '숨기기 (Alt+L)', 'hide'),
   );
   const infoBtn = el('button', 'ytm5-info', 'ⓘ');
-  infoBtn.type = 'button'; infoBtn.tabIndex = -1; infoBtn.title = '안내 보기';
+  infoBtn.type = 'button'; infoBtn.tabIndex = -1; bindT(infoBtn, 'title', '안내 보기');
   infoBtn.style.display = 'none';
   header.append(trackEl, infoBtn, controls);
 
@@ -115,8 +121,8 @@
   statusLink.type = 'button'; statusLink.tabIndex = -1;
   pop.append(popText, statusLink);
   pop.style.display = 'none';
-  const aiBtn = el('button', 'ytm5-aibtn', '✨ AI로 가사 만들기');
-  aiBtn.type = 'button'; aiBtn.tabIndex = -1; aiBtn.title = 'Google Gemini가 이 곡을 듣고 싱크 가사를 만듭니다';
+  const aiBtn = el('button', 'ytm5-aibtn', T('✨ AI로 가사 만들기'));
+  aiBtn.type = 'button'; aiBtn.tabIndex = -1; bindT(aiBtn, 'title', 'Google Gemini가 이 곡을 듣고 싱크 가사를 만듭니다');
   aiBtn.style.display = 'none';
   main.append(header, body, aiBtn);
   const top = el('div', 'ytm5-top');
@@ -134,6 +140,8 @@
     vol: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
     mute: 'M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z',
     chevron: 'M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z',
+    settings: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
+    close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
   };
   function svgIcon(name, cls) {
     const svg = document.createElementNS(NS, 'svg');
@@ -154,14 +162,14 @@
   }
   function ibtn(icon, title, act, extra) {
     const b = el('button', 'ytm5-ibtn' + (extra ? ' ' + extra : ''));
-    b.type = 'button'; b.title = title; b.dataset.act = act; b.tabIndex = -1;
+    b.type = 'button'; bindT(b, 'title', title); b.dataset.act = act; b.tabIndex = -1;
     b.appendChild(svgIcon(icon)); b._icon = icon;
     return b;
   }
   function tbtn(icon, label, title, act, iconAfter) {
     const b = el('button', 'ytm5-tbtn');
-    b.type = 'button'; b.title = title; b.dataset.act = act; b.tabIndex = -1;
-    const t = el('span', null, label);
+    b.type = 'button'; bindT(b, 'title', title); b.dataset.act = act; b.tabIndex = -1;
+    const t = bindT(el('span'), 'textContent', label);
     if (iconAfter) b.append(t, svgIcon(icon, 'ytm5-chev')); else b.append(svgIcon(icon), t);
     return b;
   }
@@ -180,7 +188,7 @@
   const muteBtn = ibtn('vol', '음소거 / 해제', 'mute');
   const volIn = document.createElement('input');
   volIn.type = 'range'; volIn.min = '0'; volIn.max = '100'; volIn.step = '1'; volIn.value = '0';
-  volIn.className = 'ytm5-vol'; volIn.title = '볼륨 (마우스 휠로도 조절)'; volIn.tabIndex = -1;
+  volIn.className = 'ytm5-vol'; bindT(volIn, 'title', '볼륨 (마우스 휠로도 조절)'); volIn.tabIndex = -1;
   const volVal = el('span', 'ytm5-volval', '–');
   const listBtn = tbtn('chevron', '재생목록', '재생목록 접기 / 펴기', 'list', true);
   ctrlR.append(muteBtn, volIn, volVal, listBtn);
@@ -198,7 +206,7 @@
   const pfill = el('div', 'ytm5-pfill');
   const pknob = el('div', 'ytm5-pknob');
   pbar.append(pfill, pknob);
-  pbar.title = '클릭하거나 끌어서 이동';
+  bindT(pbar, 'title', '클릭하거나 끌어서 이동');
   const tDur = el('span', 'ytm5-time ytm5-time-r', '0:00');
   prog.append(tCur, pbar, tDur);
 
@@ -208,7 +216,7 @@
   // 접기 손잡이 (재생 컨트롤 영역 접기/펴기)
   const foldRow = el('div', 'ytm5-foldrow');
   const foldBtn = el('button', 'ytm5-foldbtn');
-  foldBtn.type = 'button'; foldBtn.tabIndex = -1; foldBtn.title = '재생 컨트롤 접기 / 펴기';
+  foldBtn.type = 'button'; foldBtn.tabIndex = -1; bindT(foldBtn, 'title', '재생 컨트롤 접기 / 펴기');
   foldBtn.appendChild(svgIcon('chevron'));
   foldRow.appendChild(foldBtn);
 
@@ -217,15 +225,15 @@
   let qRows = [];
 
   // PIP 창이 최소 크기보다 작을 때 오른쪽 위에 표시 (누르면 가사가 잘리지 않는 최소 크기로)
-  const smallHint = el('button', 'ytm5-smallhint', '창 최적화');
+  const smallHint = bindT(el('button', 'ytm5-smallhint'), 'textContent', '창 최적화');
   smallHint.type = 'button'; smallHint.tabIndex = -1;
-  smallHint.title = '창이 작아 가사가 잘려요. 누르면 가사가 모두 보이는 최소 크기로 맞춰요';
+  bindT(smallHint, 'title', '창이 작아 가사가 잘려요. 누르면 가사가 모두 보이는 최소 크기로 맞춰요');
   root.append(top, foldRow, ctrlBox, list, pop, volPop, smallHint);
   smallHint.addEventListener('click', () => growPip());
   root.style.display = 'none';
 
-  const reopen = el('button', 'ytm5-reopen', '♪ 가사');
-  reopen.type = 'button'; reopen.title = '가사 보이기 (Alt+L)'; reopen.tabIndex = -1;
+  const reopen = bindT(el('button', 'ytm5-reopen'), 'textContent', '♪ 가사');
+  reopen.type = 'button'; bindT(reopen, 'title', '가사 보이기 (Alt+L)'); reopen.tabIndex = -1;
   reopen.style.display = 'none';
 
   function mount() {
@@ -330,11 +338,11 @@
   // ---------- 표시 ----------
   function offsetLabel() {
     const o = S.offset, n = S.anchors.length;
-    const sh = Math.abs(o) < 0.001 ? '' : `${o > 0 ? '+' : '−'}${Math.abs(o).toFixed(1)}초`;
-    if (S.narrow) return n ? `⚑${n}${sh ? ' ' + sh : ''}` : sh || '0.0초'; // 좁은 창은 짧게
-    if (n) return `싱크 맞춤 ${n}곳${sh ? ' ' + sh : ''}`;
-    if (!sh) return '싱크 0.0초';
-    return o > 0 ? `가사 ${o.toFixed(1)}초 빠르게` : `가사 ${(-o).toFixed(1)}초 늦게`;
+    const sh = Math.abs(o) < 0.001 ? '' : `${o > 0 ? '+' : '−'}${Math.abs(o).toFixed(1)}${T('초')}`;
+    if (S.narrow) return n ? `⚑${n}${sh ? ' ' + sh : ''}` : sh || '0.0' + T('초'); // 좁은 창은 짧게
+    if (n) return T('싱크 맞춤 {n}곳', { n }) + (sh ? ' ' + sh : '');
+    if (!sh) return T('싱크 {s}초', { s: '0.0' });
+    return o > 0 ? T('가사 {s}초 빠르게', { s: o.toFixed(1) }) : T('가사 {s}초 늦게', { s: (-o).toFixed(1) });
   }
 
   const MESSAGES = {
@@ -347,6 +355,7 @@
     instrumental: '♪ 연주곡',
   };
 
+  const LINK_TEXT = { clear: 'AI 가사 지우기', options: '설정 열기', retry: '다시 시도' };
   let linesDirty = false;
   function render() {
     renderLines();
@@ -365,10 +374,9 @@
       });
     } else {
       body.classList.add('ytm5-msg');
-      let msg = S.status === 'error' ? (S.errorMsg || '가사를 불러오지 못했어요') : (MESSAGES[S.status] || '');
-      if (S.status === 'aiwork') msg = (S.aiMode === 'align' ? 'AI가 가사 타이밍을 맞추는 중…' : 'AI가 노래를 듣고 가사를 받아 적는 중…') + ` ${Math.round((Date.now() - S.aiStart) / 1000)}초`;
-      if (S.status === 'aiwork') msg += ` (${Math.round((Date.now() - S.aiStart) / 1000)}초)`;
-      if (!msg && S.pipWin && !S.key) msg = '재생 중인 곡이 없어요';
+      let msg = S.status === 'error' ? (S.errorMsg || T('가사를 불러오지 못했어요')) : T(MESSAGES[S.status] || '');
+      if (S.status === 'aiwork') msg = T(S.aiMode === 'align' ? 'AI가 가사 타이밍을 맞추는 중…' : 'AI가 노래를 듣고 가사를 받아 적는 중…') + ` (${Math.round((Date.now() - S.aiStart) / 1000)}${T('초')})`;
+      if (!msg && S.pipWin && !S.key) msg = T('재생 중인 곡이 없어요');
       slotEls.forEach((d, k) => {
         const tx = k === 2 ? msg : '';
         if (d.textContent !== tx) { d.textContent = tx; linesDirty = true; }
@@ -383,22 +391,23 @@
     let st = '', link = '';
     const secs = Math.round((Date.now() - S.aiStart) / 1000);
     if (S.status === 'synced' && S.source === 'ai' && S.aiBusy && S.aiFor === S.key) {
-      st = `✨ AI가 ${S.aiMode === 'align' ? '타이밍을 맞추는' : '받아 적는'} 중… ${S.aiPartialN || 0}${S.aiPartialTotal ? '/' + S.aiPartialTotal : ''}줄 (${secs}초)`;
+      st = T(S.aiMode === 'align' ? '✨ AI가 타이밍을 맞추는 중… {n}줄 ({s}초)' : '✨ AI가 받아 적는 중… {n}줄 ({s}초)', { n: (S.aiPartialN || 0) + (S.aiPartialTotal ? '/' + S.aiPartialTotal : ''), s: secs });
     } else if (S.status === 'synced' && S.source === 'ai') {
       st = S.aiMode === 'align'
-        ? `✨ AI가 타이밍을 맞춘 가사예요 (가사 글: ${S.aiKnownSrc || '등록된 가사'}). 어긋나는 줄은 Shift+클릭으로 맞출 수 있어요.`
-        : '✨ AI가 받아 적은 가사예요. 틀린 부분이나 타이밍 차이가 있을 수 있어요.';
-      link = 'AI 가사 지우기';
+        ? T('✨ AI가 타이밍을 맞춘 가사예요 (가사 글: {src}). 어긋나는 줄은 Shift+클릭으로 맞출 수 있어요.', { src: S.aiKnownSrc || T('등록된 가사') })
+        : T('✨ AI가 받아 적은 가사예요. 틀린 부분이나 타이밍 차이가 있을 수 있어요.');
+      link = 'clear';
     } else if (S.status === 'synced') {
-      st = S.warn || (S.nudges >= 3 && !S.anchors.length ? '팁: 지금 불리는 줄을 Shift+클릭하면 싱크가 한 번에 맞춰져요.' : '');
+      st = S.warn || (S.nudges >= 3 && !S.anchors.length ? T('팁: 지금 불리는 줄을 Shift+클릭하면 싱크가 한 번에 맞춰져요.') : '');
     } else if (S.status === 'plain') {
-      st = `싱크 없는 가사만 있어요 (출처: ${S.knownSrc}).` + (S.hasKey ? '' : ' AI로 타이밍을 맞출 수 있어요.');
-    } else if (S.status === 'aiwork') st = `줄이 만들어지는 대로 바로 보여드려요 (${secs}초). 다른 곡으로 넘어가도 끝까지 만들어 저장해요.`;
+      st = T('싱크 없는 가사만 있어요 (출처: {src}).', { src: S.knownSrc }) + (S.hasKey ? '' : ' ' + T('AI로 타이밍을 맞출 수 있어요.'));
+    } else if (S.status === 'aiwork') st = T('줄이 만들어지는 대로 바로 보여드려요 ({s}초). 다른 곡으로 넘어가도 끝까지 만들어 저장해요.', { s: secs });
     else if (S.status === 'error' && S.errorLink) link = S.errorLink;
     if (S.notice) st = S.notice;
     const busyHere = S.aiBusy && S.aiFor === S.key;
     popText.textContent = st;
-    statusLink.textContent = link;
+    statusLink.dataset.code = link;
+    statusLink.textContent = link ? T(LINK_TEXT[link] || link) : '';
     statusLink.style.display = link ? '' : 'none';
     const hasInfo = !!(st || link);
     infoBtn.style.display = hasInfo ? '' : 'none';
@@ -406,26 +415,26 @@
     if (infoBtn.textContent !== chip) infoBtn.textContent = chip;
     infoBtn.classList.toggle('ytm5-busy', busyHere);
     infoBtn.classList.toggle('ytm5-warnflag', !busyHere && !!S.warn && S.status === 'synced' && S.source !== 'ai');
-    infoBtn.title = busyHere ? 'AI가 만드는 중 (눌러서 자세히)' : '안내 보기';
+    infoBtn.title = T(busyHere ? 'AI가 만드는 중 (눌러서 자세히)' : '안내 보기');
     if (!hasInfo) S.popOpen = false;
     pop.style.display = S.popOpen ? '' : 'none';
     const canAi = !!S.key && !S.aiBusy && ['notfound', 'plain', 'error', 'instrumental'].includes(S.status);
     aiBtn.style.display = canAi ? '' : 'none';
-    aiBtn.textContent = S.known ? '✨ AI로 싱크 맞추기' : '✨ AI로 가사 만들기';
+    aiBtn.textContent = T(S.known ? '✨ AI로 싱크 맞추기' : '✨ AI로 가사 만들기');
     aiHdrBtn.textContent = S.narrow ? '✨' : '✨ AI';
     aiHdrBtn.classList.toggle('ytm5-dis', !S.key || S.aiBusy);
 
     // 제목·가수: 지금 재생 중인 YouTube Music 곡 정보 그대로
     const label = S.track ? `♫ ${S.track.title}${S.track.artist ? ' — ' + S.track.artist : ''}` : '';
     if (trackEl.textContent !== label) trackEl.textContent = label;
-    trackEl.title = S.source === 'ai' ? (S.aiMode === 'align' ? `가사 글: ${S.aiKnownSrc || '등록된 가사'} · 타이밍: AI(Gemini)` : '가사: AI(Gemini) 받아쓰기')
-      : S.srcLabel ? '가사 출처: ' + S.srcLabel : '';
+    trackEl.title = S.source === 'ai' ? (S.aiMode === 'align' ? T('가사 글: {src} · 타이밍: AI(Gemini)', { src: T(S.aiKnownSrc || '등록된 가사') }) : T('가사: AI(Gemini) 받아쓰기'))
+      : S.srcLabel ? T('가사 출처: ') + T(S.srcLabel) : '';
     offEl.textContent = offsetLabel();
-    offEl.title = '+ = 가사 빠르게, − = 가사 늦게 · ⚑ = Shift+클릭으로 맞춘 곳 수';
-    lateBtn.textContent = S.narrow ? '◀' : '◀ 늦게';
-    earlyBtn.textContent = S.narrow ? '▶' : '빠르게 ▶';
-    pipBtn.textContent = S.pipWin ? (S.narrow && !S.pipWin ? '⧉' : '⧉ 탭으로') : (S.narrow ? '⧉' : '⧉ PIP');
-    pipBtn.title = S.pipWin ? '크롬 탭 안으로 되돌리기 (Alt+P)' : '크롬 밖으로 꺼내기 (Alt+P)';
+    offEl.title = T('+ = 가사 빠르게, − = 가사 늦게 · ⚑ = Shift+클릭으로 맞춘 곳 수');
+    lateBtn.textContent = S.narrow ? '◀' : T('◀ 늦게');
+    earlyBtn.textContent = S.narrow ? '▶' : T('빠르게 ▶');
+    pipBtn.textContent = S.pipWin ? (S.narrow && !S.pipWin ? '⧉' : T('⧉ 탭으로')) : (S.narrow ? '⧉' : '⧉ PIP');
+    pipBtn.title = T(S.pipWin ? '크롬 탭 안으로 되돌리기 (Alt+P)' : '크롬 밖으로 꺼내기 (Alt+P)');
     // 화면 구성이 바뀌었을 때만 다시 배치 (가사 줄이 넘어갈 때마다 하지 않음)
     const sig = [S.status, canAi, S.narrow, !!S.track, S.ctrlOpen, S.listOpen].join('|');
     if (sig !== S.fitSig) { S.fitSig = sig; queueFit(true); }
@@ -475,14 +484,14 @@
     if (S.pipWin) { S.pipWin.close(); return; }
     const dpip = window.documentPictureInPicture;
     if (!dpip) {
-      S.notice = '이 브라우저는 PIP 창을 지원하지 않아요 (크롬·엣지 116 이상 필요)'; S.popOpen = true; render();
+      S.notice = T('이 브라우저는 PIP 창을 지원하지 않아요 (크롬·엣지 116 이상 필요)'); S.popOpen = true; render();
       return;
     }
     let pw;
     try {
       pw = await dpip.requestWindow({ width: PIP_W, height: pipHeight() });
     } catch (e) {
-      S.notice = 'PIP 창을 열 수 없어요: ' + (e && e.message ? e.message : e); S.popOpen = true; render();
+      S.notice = T('PIP 창을 열 수 없어요: ') + (e && e.message ? e.message : e); S.popOpen = true; render();
       return;
     }
     const doc = pw.document;
@@ -558,7 +567,7 @@
     const v = getVideo();
     const playing = !!(v && !v.paused);
     setIcon(playBtn, playing ? 'pause' : 'play');
-    playBtn.title = playing ? '멈춤' : '재생';
+    playBtn.title = T(playing ? '멈춤' : '재생');
     const noRepeat = S.repeat == null;
     repOneBtn.classList.toggle('ytm5-on', S.repeat === 'ONE');
     repAllBtn.classList.toggle('ytm5-on', S.repeat === 'ALL');
@@ -636,7 +645,7 @@
     while (list.firstChild) list.removeChild(list.firstChild);
     qRows = [];
     if (!S.queue.length) {
-      const msg = S.hasQueue ? '재생목록이 비어 있어요' : S.queueTried ? '재생목록을 불러올 수 없어요' : '재생목록을 불러오는 중…';
+      const msg = T(S.hasQueue ? '재생목록이 비어 있어요' : S.queueTried ? '재생목록을 불러올 수 없어요' : '재생목록을 불러오는 중…');
       list.appendChild(el('div', 'ytm5-qempty', msg));
       return;
     }
@@ -654,7 +663,7 @@
         th.appendChild(im);
       }
       const tx = el('div', 'ytm5-qtext');
-      tx.append(el('div', 'ytm5-qtitle', (q && q.title) || '(알 수 없음)'), el('div', 'ytm5-qartist', (q && q.artist) || ''));
+      tx.append(el('div', 'ytm5-qtitle', (q && q.title) || T('(알 수 없음)')), el('div', 'ytm5-qartist', (q && q.artist) || ''));
       row.append(th, tx, el('div', 'ytm5-qlen', (q && q.length) || ''));
       row.title = q ? `${q.title}${q.artist ? ' — ' + q.artist : ''}` : '';
       row.addEventListener('click', () => {
@@ -771,7 +780,7 @@
     S.fitLevel = lvl;
     fitLinesAndCheck();
     if (volPopOpen()) { if (!root.classList.contains('ytm5-w2')) toggleVolPop(false); else placeVolPop(); }
-    listBtn.title = root.classList.contains('ytm5-f1') && S.listOpen ? '창이 너무 작아 재생목록을 잠시 숨겼어요 (누르면 창을 키워 다시 보여줘요)' : '재생목록 접기 / 펴기';
+    listBtn.title = T(root.classList.contains('ytm5-f1') && S.listOpen ? '창이 너무 작아 재생목록을 잠시 숨겼어요 (누르면 창을 키워 다시 보여줘요)' : '재생목록 접기 / 펴기');
     if (!pip && root.classList.contains('ytm5-moved')) place(parseFloat(root.style.left) || 0, parseFloat(root.style.top) || 0);
   }
 
@@ -933,7 +942,7 @@
     const key = S.key;
     const vid = currentVideoId();
     if (!vid) {
-      applyResult({ status: 'error', message: '이 곡의 YouTube 영상 주소를 찾지 못했어요' });
+      applyResult({ status: 'error', message: T('이 곡의 YouTube 영상 주소를 찾지 못했어요') });
       return;
     }
     const v = getVideo();
@@ -956,11 +965,11 @@
         return;
       }
       if (key !== S.key) return;
-      const res = r || { status: 'error', message: '확장 프로그램과 연결이 끊겼어요. 페이지를 새로고침해 주세요.' };
+      const res = r || { status: 'error', message: T('확장 프로그램과 연결이 끊겼어요. 페이지를 새로고침해 주세요.') };
       if (res.status === 'nokey') {
-        applyResult({ status: 'error', message: 'Gemini API 키를 먼저 등록해 주세요 (설정 창을 열었어요)', link: '설정 열기', known, knownSrc });
+        applyResult({ status: 'error', message: T('Gemini API 키를 먼저 등록해 주세요 (설정 창을 열었어요)'), link: 'options', known, knownSrc });
       } else {
-        applyResult({ status: 'error', message: res.message || 'AI 가사를 만들지 못했어요', link: '다시 시도', known, knownSrc });
+        applyResult({ status: 'error', message: res.message || T('AI 가사를 만들지 못했어요'), link: 'retry', known, knownSrc });
       }
     });
   }
@@ -1049,7 +1058,7 @@
     if (stale()) return;
     if (!r) {
       if (hasYtm) finish(Object.assign({ status: 'plain' }, ytmKnown));
-      else finish({ status: 'error', message: '확장 프로그램과 연결이 끊겼어요. 페이지를 새로고침해 주세요.', known: null });
+      else finish({ status: 'error', message: T('확장 프로그램과 연결이 끊겼어요. 페이지를 새로고침해 주세요.'), known: null });
       return;
     }
     S.lrclibRes = r;
@@ -1258,11 +1267,11 @@
   });
   statusLink.addEventListener('mousedown', (e) => e.preventDefault());
   statusLink.addEventListener('click', () => {
-    const t = statusLink.textContent;
+    const t = statusLink.dataset.code;
     S.popOpen = false;
-    if (t === 'AI 가사 지우기') clearAi();
-    else if (t === '설정 열기') send({ type: 'openOptions' });
-    else if (t === '다시 시도') generateAi();
+    if (t === 'clear') clearAi();
+    else if (t === 'options') send({ type: 'openOptions' });
+    else if (t === 'retry') generateAi();
   });
   foldRow.addEventListener('mousedown', (e) => e.preventDefault());
   foldBtn.addEventListener('click', () => toggleCtrl());
@@ -1282,6 +1291,7 @@
         if (volPopOpen() || volBarHidden()) { toggleVolPop(); break; }
         S.volDragUntil = 0; call('mute').then(applyPlayerState); break;
       case 'list': toggleList(); break;
+      case 'settings': openSettings(); break;
     }
   });
   // ---------- 볼륨 팝업 (볼륨 막대가 숨겨졌을 때) ----------
@@ -1338,7 +1348,7 @@
   // 가사 줄 클릭 → 그 줄로 이동
   // 가사 줄 클릭 → 그 줄로 이동 / Shift+클릭 → "지금 이 줄이 불리는 중" (싱크 맞추기)
   slotEls.forEach((d) => {
-    d.title = '클릭: 이 줄로 이동 · Shift+클릭: 지금 이 줄이 불리는 중 (싱크 맞추기)';
+    bindT(d, 'title', '클릭: 이 줄로 이동 · Shift+클릭: 지금 이 줄이 불리는 중 (싱크 맞추기)');
     d.addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); }); // 글자 선택 방지
     d.addEventListener('click', (e) => {
       const i = d._i;
@@ -1384,6 +1394,7 @@
 
   // 단축키 (한글 입력 상태에서도 동작하도록 e.code 사용)
   function onKey(e) {
+    if (e.key === 'Escape' && SP.open) { openSettings(false); e.preventDefault(); return; }
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -1418,9 +1429,280 @@
       if (area !== 'local') return;
       if (ch.geminiKey) S.hasKey = !!String(ch.geminiKey.newValue || '').trim();
       if (ch.aiAuto) S.aiAuto = ch.aiAuto.newValue !== false;
+      if (ch.uiLang) S.uiLangPref = ch.uiLang.newValue || 'auto';
       render();
+      if (SP.open) renderSettings();
     });
   } catch (e) { /* 무시 */ }
+
+
+  // ---------- 믹서 (5밴드 이퀄라이저 + 좌우 밸런스) ----------
+  // 소리가 끊기지 않도록: 사용자가 페이지를 한 번이라도 누른 뒤, 오디오가 실제로 실행 중일 때만 연결
+  const EQ_BANDS = [60, 230, 910, 3600, 14000];
+  const EQ_LABELS = ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'];
+  const EQ_PRESETS = {
+    flat: [0, 0, 0, 0, 0],
+    bass: [6, 4, 0, 0, 0],
+    vocal: [-2, -1, 3, 4, 1],
+    treble: [0, 0, 0, 3, 6],
+    vshape: [5, 2, -2, 2, 5],
+  };
+  const PRESET_NAMES = { flat: '기본', bass: '저음 강화', vocal: '보컬', treble: '고음 강화', vshape: 'V자 (이어폰)' };
+  const MX = { gains: [0, 0, 0, 0, 0], balance: 0, ctx: null, el: null, nodes: null, state: 'off' };
+  const mixerNeeded = () => MX.gains.some((g) => g) || !!MX.balance;
+  function mixerApply() {
+    if (!MX.nodes) return;
+    const t = MX.ctx.currentTime;
+    MX.nodes.f.forEach((f, i) => f.gain.setTargetAtTime(MX.gains[i], t, 0.02));
+    const boost = Math.max(0, ...MX.gains); // 올린 만큼 전체 음량을 살짝 낮춰 소리 깨짐 방지
+    MX.nodes.pre.gain.setTargetAtTime(Math.pow(10, (-boost * 0.6) / 20), t, 0.02);
+    MX.nodes.pan.pan.setTargetAtTime(MX.balance / 100, t, 0.02);
+  }
+  async function mixerEnsure() {
+    const v = getVideo();
+    if (MX.nodes && MX.el === v) {
+      if (MX.ctx.state !== 'running') { try { await MX.ctx.resume(); } catch (e) { /* 다음 클릭 때 */ } }
+      mixerApply();
+      MX.state = MX.ctx.state === 'running' ? 'on' : 'wait';
+      return MX.state === 'on';
+    }
+    if (!mixerNeeded() || !v) { MX.state = mixerNeeded() ? 'wait' : 'off'; return false; }
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) { MX.state = 'wait'; return false; }
+    try {
+      if (!MX.ctx) MX.ctx = new AudioContext();
+      if (MX.ctx.state !== 'running') await MX.ctx.resume();
+      if (MX.ctx.state !== 'running') { MX.state = 'wait'; return false; }
+      const src = MX.ctx.createMediaElementSource(v);
+      const pre = MX.ctx.createGain();
+      const f = EQ_BANDS.map((hz, i) => {
+        const b = MX.ctx.createBiquadFilter();
+        b.type = i === 0 ? 'lowshelf' : i === EQ_BANDS.length - 1 ? 'highshelf' : 'peaking';
+        b.frequency.value = hz;
+        b.Q.value = 1.0;
+        return b;
+      });
+      const pan = MX.ctx.createStereoPanner();
+      src.connect(pre);
+      let node = pre;
+      for (const b of f) { node.connect(b); node = b; }
+      node.connect(pan);
+      pan.connect(MX.ctx.destination);
+      MX.el = v; MX.nodes = { src, pre, f, pan };
+      mixerApply();
+      MX.state = 'on';
+      return true;
+    } catch (e) {
+      MX.state = 'error'; MX.err = String((e && e.message) || e);
+      return false;
+    }
+  }
+  function mixerSave() { store.set({ mixer: { gains: MX.gains, balance: MX.balance } }); }
+  // 처음 한 번 페이지를 누르면 (저장된 믹서 설정이 있을 때) 연결
+  const mixerKick = () => { if (mixerNeeded() && MX.state !== 'on') mixerEnsure().then(renderMixer); };
+  document.addEventListener('pointerdown', mixerKick, true);
+  document.addEventListener('keydown', mixerKick, true);
+  document.addEventListener('play', mixerKick, true);
+
+  // ---------- 설정 패널 (믹서 · AI · 언어 · 정보) ----------
+  const GITHUB = 'https://github.com/gkdl990618/Lyrics-for-YouTube-Music';
+  const SCHOLAR = 'https://scholar.google.com/citations?user=shmOD5IAAAAJ&hl=ko';
+  const AISTUDIO = 'https://aistudio.google.com/apikey';
+  const sp = el('div', 'ytm5-setpanel');
+  const spHead = el('div', 'ytm5-sp-head');
+  const spTabs = el('div', 'ytm5-sp-tabs');
+  const TABS = [['mixer', '믹서'], ['ai', 'AI · API'], ['lang', '언어'], ['info', '프로그램 정보']];
+  const tabBtns = {};
+  for (const [id, name] of TABS) {
+    const b = bindT(el('button', 'ytm5-sp-tab'), 'textContent', name);
+    b.type = 'button'; b.tabIndex = -1; b.dataset.tab = id;
+    tabBtns[id] = b; spTabs.append(b);
+  }
+  const spClose = ibtn('close', '설정 닫기', 'sp-close');
+  spHead.append(spTabs, spClose);
+  const spBody = el('div', 'ytm5-sp-body');
+  sp.append(spHead, spBody);
+  const pages = {};
+  for (const [id] of TABS) { pages[id] = el('div', 'ytm5-sp-page'); pages[id].dataset.page = id; spBody.append(pages[id]); }
+  const row = (cls) => el('div', 'ytm5-sp-row' + (cls ? ' ' + cls : ''));
+  const sbtn = (ko, act, primary) => { const b = bindT(el('button', 'ytm5-sp-btn' + (primary ? ' ytm5-primary' : '')), 'textContent', ko); b.type = 'button'; b.tabIndex = -1; b.dataset.sp = act; return b; };
+  const note = (cls) => el('div', 'ytm5-sp-note' + (cls ? ' ' + cls : ''));
+
+  // 믹서
+  const presetRow = row('ytm5-sp-chips');
+  const presetBtns = {};
+  for (const k of Object.keys(EQ_PRESETS)) {
+    const b = bindT(el('button', 'ytm5-sp-chip'), 'textContent', PRESET_NAMES[k]);
+    b.type = 'button'; b.tabIndex = -1; b.dataset.preset = k;
+    presetBtns[k] = b; presetRow.append(b);
+  }
+  const eqGrid = el('div', 'ytm5-sp-eq');
+  const eqIns = EQ_LABELS.map((lab, i) => {
+    const r = document.createElement('input');
+    r.type = 'range'; r.min = '-12'; r.max = '12'; r.step = '1'; r.value = '0'; r.tabIndex = -1; r.dataset.band = String(i);
+    const v = el('span', 'ytm5-sp-val', '0 dB');
+    eqGrid.append(el('span', 'ytm5-sp-lab', lab), r, v);
+    return [r, v];
+  });
+  const balIn = document.createElement('input');
+  balIn.type = 'range'; balIn.min = '-100'; balIn.max = '100'; balIn.step = '5'; balIn.value = '0'; balIn.tabIndex = -1;
+  const balVal = el('span', 'ytm5-sp-val', 'C');
+  eqGrid.append(bindT(el('span', 'ytm5-sp-lab'), 'textContent', '좌우'), balIn, balVal);
+  const mixState = note();
+  const mixReset = sbtn('초기화', 'mix-reset');
+  pages.mixer.append(presetRow, eqGrid, row().appendChild(mixReset).parentNode, mixState);
+
+  // AI · API
+  const keyState = el('div', 'ytm5-sp-big');
+  const aiRow = row();
+  aiRow.append(sbtn('API 키 입력 · 관리', 'open-options', true), sbtn('API 키 발급 페이지', 'open-aistudio'));
+  const testRow = row();
+  const testBtn = sbtn('연결 테스트', 'test');
+  testRow.append(testBtn);
+  const testMsg = note();
+  const autoLab = el('label', 'ytm5-sp-check');
+  const autoIn = document.createElement('input'); autoIn.type = 'checkbox'; autoIn.tabIndex = -1;
+  autoLab.append(autoIn, bindT(el('span'), 'textContent', '싱크 가사가 없으면 AI를 자동으로 실행'));
+  const aiNote = bindT(note(), 'textContent', 'API 키는 보안을 위해 확장 프로그램 설정 페이지에서만 입력해요. 키는 이 컴퓨터의 크롬에만 저장돼요.');
+  pages.ai.append(keyState, aiRow, testRow, testMsg, autoLab, aiNote);
+
+  // 언어
+  const langBox = el('div', 'ytm5-sp-langs');
+  const langOpts = [['auto', '자동 (브라우저 언어)']].concat(Object.entries(I18N.LANGS));
+  const langBtns = {};
+  for (const [code, name] of langOpts) {
+    const b = el('button', 'ytm5-sp-lang');
+    b.type = 'button'; b.tabIndex = -1; b.dataset.lang = code;
+    if (code === 'auto') bindT(b, 'textContent', name); else b.textContent = name;
+    langBtns[code] = b; langBox.append(b);
+  }
+  pages.lang.append(langBox, bindT(note(), 'textContent', '패널과 설정 페이지의 글자가 바뀌어요. 가사는 바뀌지 않아요.'));
+
+  // 프로그램 정보
+  const VERSION = chrome.runtime.getManifest().version;
+  const infoName = el('div', 'ytm5-sp-big', 'Lyrics for YouTube Music');
+  const infoGrid = el('div', 'ytm5-sp-info');
+  const verVal = el('span', null, 'v' + VERSION);
+  const authorEl = el('span', 'ytm5-sp-author', 'Yoo Donghyeon');
+  const siteLink = el('span', 'ytm5-sp-link', 'github.com/gkdl990618/Lyrics-for-YouTube-Music');
+  infoGrid.append(bindT(el('span', 'ytm5-sp-lab'), 'textContent', '버전'), verVal,
+    bindT(el('span', 'ytm5-sp-lab'), 'textContent', '만든이'), authorEl,
+    bindT(el('span', 'ytm5-sp-lab'), 'textContent', '다운로드'), siteLink);
+  const updRow = row();
+  const updBtn = sbtn('업데이트 확인', 'update', true);
+  const dlBtn = sbtn('새 버전 받기', 'download');
+  dlBtn.style.display = 'none';
+  updRow.append(updBtn, dlBtn, sbtn('다운로드 페이지', 'open-github'));
+  const updMsg = note();
+  pages.info.append(infoName, infoGrid, updRow, updMsg);
+
+  root.append(sp);
+  const setBtn = ibtn('settings', '설정 (믹서 · API · 언어 · 정보)', 'settings');
+  ctrlR.append(setBtn);
+
+  const SP = { open: false, tab: 'mixer', upd: null, testing: false };
+  function openSettings(open, tab) {
+    SP.open = open != null ? open : !SP.open;
+    if (tab) SP.tab = tab;
+    sp.classList.toggle('ytm5-open', SP.open);
+    setBtn.classList.toggle('ytm5-on-soft', SP.open);
+    if (SP.open) {
+      toggleVolPop(false);
+      if (SP.tab === 'info' && !SP.upd) checkUpdate();
+    }
+    renderSettings();
+  }
+  function renderMixer() {
+    eqIns.forEach(([r, v], i) => { r.value = String(MX.gains[i]); v.textContent = (MX.gains[i] > 0 ? '+' : '') + MX.gains[i] + ' dB'; });
+    balIn.value = String(MX.balance);
+    balVal.textContent = MX.balance === 0 ? 'C' : (MX.balance < 0 ? 'L ' : 'R ') + Math.abs(MX.balance);
+    const cur = Object.keys(EQ_PRESETS).find((k) => EQ_PRESETS[k].every((g, i) => g === MX.gains[i]));
+    for (const k in presetBtns) presetBtns[k].classList.toggle('ytm5-on', k === cur);
+    mixState.textContent = MX.state === 'on' ? T('적용 중') : MX.state === 'wait' ? T('YouTube Music 화면을 한 번 누르면 적용돼요') : MX.state === 'error' ? T('이 페이지에서는 믹서를 켤 수 없어요') + (MX.err ? ` (${MX.err})` : '') : '';
+    root.dataset.mixer = MX.state;
+  }
+  function renderSettings() {
+    for (const id in tabBtns) tabBtns[id].classList.toggle('ytm5-on', id === SP.tab);
+    for (const id in pages) pages[id].style.display = id === SP.tab ? '' : 'none';
+    renderMixer();
+    keyState.textContent = S.hasKey ? T('Gemini API 키: 등록됨 ✓') : T('Gemini API 키: 등록 안 됨');
+    keyState.classList.toggle('ytm5-warn', !S.hasKey);
+    autoIn.checked = S.aiAuto !== false;
+    testBtn.disabled = SP.testing || !S.hasKey;
+    for (const c in langBtns) langBtns[c].classList.toggle('ytm5-on', c === (S.uiLangPref || 'auto'));
+  }
+  function checkUpdate() {
+    updMsg.textContent = T('확인 중…'); updMsg.className = 'ytm5-sp-note';
+    dlBtn.style.display = 'none';
+    send({ type: 'checkUpdate' }).then((r) => {
+      SP.upd = r || { ok: false };
+      if (!r || !r.ok) { updMsg.textContent = (r && r.message) || T('업데이트 정보를 가져오지 못했어요'); updMsg.className = 'ytm5-sp-note ytm5-err'; return; }
+      if (r.newer) {
+        updMsg.textContent = T('새 버전 v{v}이(가) 있어요. 받은 zip을 풀어 기존 폴더에 덮어쓰고 chrome://extensions 에서 ↻를 누르세요.', { v: r.latest });
+        updMsg.className = 'ytm5-sp-note ytm5-ok';
+        dlBtn.style.display = '';
+        dlBtn.dataset.url = r.zip || r.url;
+      } else {
+        updMsg.textContent = T('최신 버전이에요 (v{v})', { v: r.current });
+        updMsg.className = 'ytm5-sp-note ytm5-ok';
+      }
+    });
+  }
+  const openUrl = (url) => send({ type: 'openUrl', url });
+  // 이스터에그: 만든이 이름을 2초 안에 5번 누르면 Google Scholar 프로필
+  let eggTimes = [];
+  authorEl.addEventListener('click', () => {
+    const now = Date.now();
+    eggTimes = eggTimes.filter((t) => now - t < 2000).concat(now);
+    if (eggTimes.length >= 5) { eggTimes = []; authorEl.classList.add('ytm5-egg'); setTimeout(() => authorEl.classList.remove('ytm5-egg'), 700); openUrl(SCHOLAR); }
+  });
+  siteLink.addEventListener('click', () => openUrl(GITHUB));
+  sp.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  sp.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.tab) { SP.tab = b.dataset.tab; if (SP.tab === 'info' && !SP.upd) checkUpdate(); renderSettings(); return; }
+    if (b.dataset.act === 'sp-close') { openSettings(false); return; }
+    if (b.dataset.preset) { MX.gains = EQ_PRESETS[b.dataset.preset].slice(); mixerSave(); mixerEnsure().then(renderMixer); renderMixer(); return; }
+    if (b.dataset.lang) { S.uiLangPref = b.dataset.lang; store.set({ uiLang: b.dataset.lang }); renderSettings(); return; }
+    switch (b.dataset.sp) {
+      case 'mix-reset': MX.gains = [0, 0, 0, 0, 0]; MX.balance = 0; mixerSave(); mixerEnsure().then(renderMixer); renderMixer(); break;
+      case 'open-options': send({ type: 'openOptions' }); break;
+      case 'open-aistudio': openUrl(AISTUDIO); break;
+      case 'open-github': openUrl(GITHUB + '/releases/latest'); break;
+      case 'download': openUrl(b.dataset.url || GITHUB + '/releases/latest'); break;
+      case 'update': checkUpdate(); break;
+      case 'test': runTest(); break;
+    }
+  });
+  eqIns.forEach(([r], i) => r.addEventListener('input', () => {
+    MX.gains[i] = parseInt(r.value, 10) || 0;
+    mixerSave(); mixerEnsure().then(renderMixer); renderMixer();
+  }));
+  balIn.addEventListener('input', () => {
+    MX.balance = parseInt(balIn.value, 10) || 0;
+    mixerSave(); mixerEnsure().then(renderMixer); renderMixer();
+  });
+  autoIn.addEventListener('change', () => { S.aiAuto = autoIn.checked; store.set({ aiAuto: autoIn.checked }); });
+  function runTest() {
+    SP.testing = true; renderSettings();
+    const t0 = Date.now();
+    testMsg.className = 'ytm5-sp-note';
+    testMsg.textContent = T('1단계 · API 키 확인') + '…';
+    send({ type: 'geminiTest' }).then((r) => {
+      SP.testing = false; renderSettings();
+      const secs = ((Date.now() - t0) / 1000).toFixed(1);
+      if (r && r.ok) { testMsg.textContent = T('연결 성공 ({model}, {s}초)', { model: r.model, s: secs }); testMsg.className = 'ytm5-sp-note ytm5-ok'; }
+      else { testMsg.textContent = (r && r.message) || T('연결에 실패했어요.'); testMsg.className = 'ytm5-sp-note ytm5-err'; }
+    });
+  }
+  try {
+    chrome.runtime.onMessage.addListener((m) => {
+      if (m && m.type === 'testProgress' && SP.testing) testMsg.textContent = T(m.step === 2 ? '2단계 · AI 응답 확인' : '1단계 · API 키 확인') + (m.model ? ` (${m.model})` : '') + '…';
+    });
+  } catch (e) { /* 무시 */ }
+
+  // 언어가 바뀌면 고정 글자와 화면을 다시 씀
+  I18N.init(() => { applyStaticLang(); renderSettings(); render(); queueFit(true); }).then(() => { applyStaticLang(); render(); });
 
   document.addEventListener('fullscreenchange', mount);
 
@@ -1429,7 +1711,10 @@
     fetch(chrome.runtime.getURL('content.css')).then((r) => r.text()).then((t) => { cssText = t; }).catch(() => {});
   } catch (e) { /* 무시 */ }
 
-  store.get(['offsets', 'pos', 'visible', 'listOpen', 'ctrlOpen', 'geminiKey', 'aiAuto']).then((v) => {
+  store.get(['offsets', 'pos', 'visible', 'listOpen', 'ctrlOpen', 'geminiKey', 'aiAuto', 'mixer', 'uiLang']).then((v) => {
+    if (v.mixer) { MX.gains = (v.mixer.gains || MX.gains).slice(0, 5); MX.balance = v.mixer.balance || 0; }
+    S.uiLangPref = v.uiLang || 'auto';
+    if (mixerNeeded()) mixerEnsure().then(renderMixer);
     S.hasKey = !!String(v.geminiKey || '').trim();
     S.aiAuto = v.aiAuto !== false;
     offsets = v.offsets || {};

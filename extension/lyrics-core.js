@@ -329,6 +329,16 @@
     return lines.map((l) => lrcTime(l.time) + (l.text ? known[k++] : '')).join('\n');
   }
 
+  // 버전 비교: a가 b보다 새 버전이면 true ('1.10.0' > '1.9.2')
+  function versionNewer(a, b) {
+    const pa = String(a || '').split('.').map((x) => parseInt(x, 10) || 0);
+    const pb = String(b || '').split('.').map((x) => parseInt(x, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+    }
+    return false;
+  }
+
   // ---------- AI(Gemini) 응답 → LRC ----------
   // "[01:23.45] 가사", "01:23 가사", "[1:23] - 가사" 등 다양한 형식을 받아 LRC로 정리
   function aiToLrc(text, duration) {
@@ -372,7 +382,7 @@
     titleVariants, cleanArtist, firstArtist, pickBest,
     relLum, contrast, computePalette, gradientCss, upgradeArtUrl, aiToLrc,
     romanize, canonName, nameSimilar, artistOk, timedToLrc, plainLines, stripLrc, applyKnownText, lrcTime,
-    hasHangul, hangulRatio, lyricSimilarity, retimeWithText, SAME_LYRICS,
+    hasHangul, hangulRatio, lyricSimilarity, retimeWithText, SAME_LYRICS, versionNewer,
     PALETTE_RULES: { FG_SWITCH, LIGHT_MAX, DARK_MIN },
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

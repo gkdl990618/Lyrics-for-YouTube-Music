@@ -174,9 +174,14 @@ function sse(text) {
   return new ReadableStream({ pull(c) { if (pos >= bytes.length) { c.close(); return; } c.enqueue(bytes.slice(pos, pos + 23)); pos += 23; } });
 }
 async function gemFetch(url, opts) {
-  const u = new URL(url); const model = decodeURIComponent(u.pathname.split('/models/')[1].split(':')[0]);
+  const u = new URL(url);
+  if (/\/v1beta\/models$/.test(u.pathname)) { // 모델 목록 (연결 테스트 1단계: 키 확인)
+    GEM.calls.push({ list: true, key: opts.headers['x-goog-api-key'] });
+    const ok = opts.headers['x-goog-api-key'] === 'GOODKEY' || opts.headers['x-goog-api-key'] === 'AQ.Ab8RN6GOOD';
+    return { ok, status: ok ? 200 : 400, json: async () => (ok ? { models: [{ name: 'models/gemini-flash-latest' }] } : { error: { message: 'API key not valid. Please pass a valid API key.' } }) };
+  } const model = decodeURIComponent(u.pathname.split('/models/')[1].split(':')[0]);
   const stream = u.pathname.includes(':streamGenerateContent') && u.searchParams.get('alt') === 'sse';
-  const body = JSON.parse(opts.body); const key = opts.headers['x-goog-api-key'];
+  const body = JSON.parse(opts.body); const key = opts.headers['x-goog-api-key'] === 'AQ.Ab8RN6GOOD' ? 'GOODKEY' : opts.headers['x-goog-api-key'];
   const hasVideo = body.contents[0].parts.some(p => p.file_data);
   const gc = body.generationConfig || {};
   const prompt = body.contents[0].parts.map(p => p.text || '').join('');
@@ -198,11 +203,12 @@ async function gemFetch(url, opts) {
 }
 const ctx = { URL, console, setTimeout, clearTimeout, AbortSignal, AbortController, TextDecoder,
   fetch: (url, opts) => (String(url).includes('generativelanguage') ? gemFetch(url, opts) : mockFetch(url, opts)),
-  chrome: { runtime: { onMessage: { addListener: f => listeners.push(f) }, openOptionsPage: async () => { OPENED++; } },
-            storage: { local: { get: async () => STORE, set: async (o) => { Object.assign(STORE, o); } } }, action: { onClicked: { addListener() {} } },
+  navigator: { language: 'ko-KR' },
+  chrome: { runtime: { onMessage: { addListener: f => listeners.push(f) }, openOptionsPage: async () => { OPENED++; }, getManifest: () => ({ version: '1.8.0' }) },
+            storage: { local: { get: async () => STORE, set: async (o) => { Object.assign(STORE, o); } }, onChanged: { addListener() {} } }, action: { onClicked: { addListener() {} } },
             tabs: { sendMessage: (tabId, m) => { SENT.push(m); } } } };
 ctx.self = ctx;
-ctx.importScripts = f => vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), ctx);
+ctx.importScripts = (...fs_) => fs_.forEach((f) => vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), ctx));
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(EXT, 'background.js'), 'utf8'), ctx);
 const ask = track => new Promise(r => { CALLS = []; for (const l of listeners) l({ type: 'findLyrics', track }, {}, r); });
@@ -301,6 +307,43 @@ const T = { title: '곡', artist: '가수', duration: 120, videoId: 'abc123' };
   r = await askMsg({ type: 'aiLyrics', track: T });
   ok('설정한 모델을 먼저 사용', () => assert.strictEqual(GEM.calls[0].model, 'my-custom-model'));
   r = await askMsg({ type: 'geminiTest' });
-  ok('연결 테스트(글자만 보내는 요청) 성공', () => { assert.ok(r.ok); assert.ok(!GEM.calls[0].hasVideo); });
+  ok('연결 테스트: ① 모델 목록으로 키 확인 → ② 글자만 보내는 짧은 요청(생각 최소) 성공', () => { assert.ok(r.ok); assert.ok(GEM.calls[0].list); assert.ok(!GEM.calls[1].hasVideo && GEM.calls[1].level === 'minimal'); });
+  STORE = { geminiKey: '  "AQ.Ab8RN6GOOD"\n' };
+  r = await askMsg({ type: 'geminiTest' });
+  ok('AQ.로 시작하는 새 형식 키도 사용 (붙여넣을 때 섞인 따옴표·공백·줄바꿈 제거)', () => { assert.ok(r.ok, JSON.stringify(r)); assert.strictEqual(GEM.calls[0].key, 'AQ.Ab8RN6GOOD'); });
+  STORE = { geminiKey: 'BADKEY' };
+  r = await askMsg({ type: 'geminiTest' });
+  ok('틀린 키 → 1단계에서 바로 실패, 생성 요청 없음, Google 오류 문구 함께 표시', () => { assert.ok(!r.ok); assert.strictEqual(r.step, 1); assert.strictEqual(GEM.calls.length, 1); assert.ok(/올바르지 않아요/.test(r.message) && /API key not valid/.test(r.message)); });
+  STORE = { geminiKey: 'GOODKEY' }; GEM.mode = { 'gemini-flash-latest': 404 };
+  r = await askMsg({ type: 'geminiTest' });
+  ok('첫 모델이 없으면(404) 다음 모델로 연결 테스트', () => { assert.ok(r.ok); assert.strictEqual(r.model, 'gemini-2.5-flash'); });
+  GEM.mode = {};
+  console.log('[화면 언어]');
+  {
+    const ictx = { navigator: { language: 'ko-KR' } }; ictx.globalThis = ictx;
+    vm.createContext(ictx);
+    for (const f of ['i18n-dict.js', 'i18n.js']) vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), ictx);
+    const I = ictx.YTM5I18n;
+    const keys = require('./i18n_keys.js')(EXT);
+    const dict = new Map(ictx.YTM5I18nEntries.map((e) => [e[0], e]));
+    const missing = keys.filter((k) => !dict.has(k));
+    ok(`코드의 한국어 문장 ${keys.length}개 모두 번역 사전에 있음`, () => assert.deepStrictEqual(missing, []));
+    const bad = [];
+    for (const e of ictx.YTM5I18nEntries) {
+      if (e.length !== 5 || e.some((x) => typeof x !== 'string' || !x)) { bad.push('빈칸: ' + e[0]); continue; }
+      const ph = (x) => (x.match(/\{\w+\}/g) || []).sort().join(','), tags = (x) => (x.match(/<\/?[a-z]+/g) || []).sort().join(',');
+      for (let i = 1; i < 5; i++) {
+        if (ph(e[i]) !== ph(e[0])) bad.push(`자리표시 다름(${i}): ${e[0]}`);
+        if (tags(e[i]) !== tags(e[0])) bad.push(`태그 다름(${i}): ${e[0]}`);
+        if (/[\uac00-\ud7a3]/.test(e[i])) bad.push(`한국어 남음(${i}): ${e[0]}`);
+      }
+    }
+    ok('영어·스페인어·일본어·중국어 번역이 모두 있고, {값} 자리와 HTML 태그가 원문과 같음', () => assert.deepStrictEqual(bad, []));
+    ok('사전에 쓰이지 않는 문장 없음', () => { const ks = new Set(keys); const extra = [...ictx.YTM5I18nEntries].map((e) => e[0]).filter((k) => !ks.has(k)); assert.strictEqual(extra.length, 0, extra.join(' | ')); });
+    I.setLang('ja');
+    ok('언어 바꾸기 + {값} 채우기', () => { assert.strictEqual(I.T('연결 성공 ({model}, {s}초)', { model: 'm', s: 1.5 }), '接続成功 (m, 1.5秒)'); assert.strictEqual(I.T('없는 문장'), '없는 문장'); });
+    ok('자동 = 브라우저 언어 (지원 안 하면 영어)', () => { ictx.navigator.language = 'es-ES'; assert.strictEqual(I.setLang('auto'), 'es'); ictx.navigator.language = 'fr-FR'; assert.strictEqual(I.setLang('auto'), 'en'); ictx.navigator.language = 'zh-CN'; assert.strictEqual(I.setLang('auto'), 'zh'); });
+    ok('버전 비교 (업데이트 확인)', () => { assert.ok(C.versionNewer('1.10.0', '1.9.2')); assert.ok(!C.versionNewer('1.8.0', '1.8.0')); assert.ok(!C.versionNewer('1.7.9', '1.8.0')); });
+  }
   console.log(`\n${pass}개 통과${process.exitCode ? ' (실패 있음)' : ''}`);
 })();

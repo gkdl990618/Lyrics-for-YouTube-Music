@@ -9,7 +9,7 @@ const PORT = 9333;
 const chrome = spawn(process.env.CHROME_PATH || '/usr/bin/google-chrome', [
   `--remote-debugging-port=${PORT}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'ytm5-'))}`,
   `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--no-first-run', '--no-default-browser-check',
-  '--host-resolver-rules=MAP music.youtube.com 127.0.0.1, MAP lrclib.net 127.0.0.1, MAP lh3.googleusercontent.com 127.0.0.1, MAP i.ytimg.com 127.0.0.1',
+  '--host-resolver-rules=MAP music.youtube.com 127.0.0.1, MAP lrclib.net 127.0.0.1, MAP lh3.googleusercontent.com 127.0.0.1, MAP i.ytimg.com 127.0.0.1', '--lang=ko-KR',
   '--ignore-certificate-errors', '--no-proxy-server', '--autoplay-policy=no-user-gesture-required', 'about:blank',
 ], { stdio: 'ignore' });
 
