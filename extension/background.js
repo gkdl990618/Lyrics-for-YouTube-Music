@@ -460,6 +460,36 @@ async function openTab(url, fromTab) {
   try { await chrome.windows.create({ url, focused: true }); return { ok: true }; } // 일반 창이 없으면 새 창
   catch (e) { return { ok: false, message: String((e && e.message) || e) }; }
 }
+// ---------- 노래방 모드: 마이크 (보이지 않는 확장 프로그램 페이지에서 측정) ----------
+let micTab = null; // 권한을 기다리는 YouTube Music 탭
+async function hasOffscreen() {
+  try {
+    const c = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+    return c.length > 0;
+  } catch (e) { return false; }
+}
+async function micStart(fromTab) {
+  try {
+    if (!(await hasOffscreen())) {
+      await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA'], justification: 'Karaoke mode: measure the pitch the user sings into the microphone' });
+    }
+  } catch (e) {
+    if (!/single offscreen/i.test(String(e && e.message))) return { ok: false, error: 'Offscreen', message: String((e && e.message) || e) };
+  }
+  let r = null;
+  try { r = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'micStart' }); } catch (e) { r = { ok: false, error: 'Offscreen', message: String((e && e.message) || e) }; }
+  r = r || { ok: false, error: 'Offscreen' };
+  if (!r.ok && /NotAllowed|Permission|Security/i.test(r.error + ' ' + (r.message || ''))) {
+    micTab = fromTab ? fromTab.id : null;
+    r.need = 'permission';
+  }
+  return r;
+}
+async function micStop() {
+  try { await chrome.runtime.sendMessage({ target: 'offscreen', type: 'micStop' }); } catch (e) { /* 없음 */ }
+  try { if (await hasOffscreen()) await chrome.offscreen.closeDocument(); } catch (e) { /* 이미 닫힘 */ }
+}
+
 // 설정 페이지 열기 (PIP 창이 앞에 있어도 크롬 창에 열림)
 function openOptions(fromTab) { return openTab(chrome.runtime.getURL('options.html'), fromTab); }
 // 패널에서 여는 주소 (정해진 곳만)
@@ -474,6 +504,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'geminiTest') {
     geminiTest(msg.key).then(sendResponse).catch((e) => sendResponse({ ok: false, message: String((e && e.message) || e) }));
     return true;
+  }
+  if (msg.type === 'micStart') { micStart(sender && sender.tab).then(sendResponse); return true; }
+  if (msg.type === 'micStop') { micStop().then(() => sendResponse({ ok: true })); return true; }
+  if (msg.type === 'micIdle') { micStop(); return; }
+  if (msg.type === 'micPermission') { micTab = sender && sender.tab ? sender.tab.id : micTab; openTab(chrome.runtime.getURL('mic.html'), sender && sender.tab).then(sendResponse); return true; }
+  if (msg.type === 'micGranted') {
+    if (micTab != null) chrome.tabs.sendMessage(micTab, { type: 'micGranted' }).catch(() => {});
+    return;
   }
   if (msg.type === 'checkUpdate') {
     checkUpdate().then(sendResponse);

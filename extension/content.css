@@ -616,3 +616,45 @@
 .ytm5-sp-author { cursor: default; user-select: none; -webkit-user-select: none; justify-self: start; transition: color 0.2s, transform 0.2s; }
 .ytm5-sp-author.ytm5-egg { color: #ffd27a; transform: scale(1.08); }
 .ytm5-sp-link { color: #9cc7ff; cursor: pointer; text-decoration: underline; word-break: break-all; }
+
+/* ---------- 노래방 모드 (시험판): 음 높이 그래프 ---------- */
+.ytm5-klane {
+  display: none;
+  position: relative;
+  flex: none;
+  height: 96px;
+  border-radius: 12px;
+  background: rgba(var(--ytm5-fg), 0.07);
+  overflow: hidden;
+}
+.ytm5-kon .ytm5-klane { display: block; }
+.ytm5-in-pip .ytm5-klane { height: clamp(64px, 24vh, 150px); }
+.ytm5-klane canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ytm5-kstat, .ytm5-knote {
+  position: absolute;
+  top: 5px;
+  font-size: 11.5px;
+  opacity: 0.85;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ytm5-kstat { left: 30px; }
+.ytm5-knote { right: 14px; }
+.ytm5-kmsg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 14px;
+  font-size: 12.5px;
+  pointer-events: none;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+.ytm5-kmsg:empty { display: none; }
+.ytm5-klog { display: flex; flex-direction: column; gap: 2px; max-width: 560px; }
+.ytm5-klog-row { display: flex; gap: 12px; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.ytm5-klog-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ytm5-klog-val { flex: none; color: rgba(255, 255, 255, 0.75); font-variant-numeric: tabular-nums; }

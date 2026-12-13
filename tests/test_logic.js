@@ -346,5 +346,32 @@ const T = { title: '곡', artist: '가수', duration: 120, videoId: 'abc123' };
     ok('자동 = 브라우저 언어 (지원 안 하면 영어)', () => { ictx.navigator.language = 'es-ES'; assert.strictEqual(I.setLang('auto'), 'es'); ictx.navigator.language = 'fr-FR'; assert.strictEqual(I.setLang('auto'), 'en'); ictx.navigator.language = 'zh-CN'; assert.strictEqual(I.setLang('auto'), 'zh'); });
     ok('버전 비교 (업데이트 확인)', () => { assert.ok(C.versionNewer('1.10.0', '1.9.2')); assert.ok(!C.versionNewer('1.8.0', '1.8.0')); assert.ok(!C.versionNewer('1.7.9', '1.8.0')); });
   }
+  console.log('[노래방 모드 음 높이]');
+  {
+    const pctx = {}; pctx.globalThis = pctx; vm.createContext(pctx);
+    vm.runInContext(fs.readFileSync(path.join(EXT, 'pitch-core.js'), 'utf8'), pctx);
+    const PZ = pctx.YTM5Pitch;
+    const sr = 16000, buf = new Float32Array(1024);
+    for (const f of [98, 220, 440, 880]) {
+      for (let i = 0; i < buf.length; i++) { let v = 0; for (let h = 1; h <= 6; h++) v += Math.sin(2 * Math.PI * f * h * i / sr) / h; buf[i] = v * 0.3; }
+      const r = PZ.yin(buf, sr);
+      ok(`목소리 음 높이(YIN) ${f}Hz → ${r.f0.toFixed(1)}Hz (오차 10센트 이내)`, () => assert.ok(Math.abs(1200 * Math.log2(r.f0 / f)) < 10));
+    }
+    buf.fill(0);
+    ok('조용하면 음 없음', () => assert.strictEqual(PZ.yin(buf, sr).f0, 0));
+    ok('옥타브 무시 차이 · 옥타브 옮기기 · 음 이름', () => {
+      assert.ok(Math.abs(PZ.chromaDiff(57, 69)) < 1e-9); assert.strictEqual(PZ.chromaDiff(60, 69), 3); assert.strictEqual(PZ.chromaDiff(68, 57), -1);
+      assert.strictEqual(PZ.foldNear(57, 69), 69); assert.ok(Math.abs(PZ.foldNear(45.4, 69) - 69.4) < 1e-9);
+      assert.strictEqual(PZ.noteName(69), 'A4'); assert.strictEqual(PZ.noteName(60), 'C4');
+    });
+    const st = PZ.makeStats();
+    st.addMelody(true, true); st.addMelody(true, false); st.addMelody(false, true);
+    st.addMic(57, 69); st.addMic(58.8, 69); st.addMic(60, 0);
+    ok('측정값: 원곡 멜로디 검출률(노래 부분만) · 음정 일치율(둘 다 소리 있을 때, ±1반음)', () => { assert.strictEqual(st.detectRate(), 0.5); assert.strictEqual(st.matchRate(), 0.5); assert.strictEqual(st.s.micFrames, 3); });
+    const E = require('./pitch_eval.js');
+    const song = E.makeSong(99, { dur: 12, voice: 'female', vocalDb: 0 });
+    const r = E.evalMelody(song);
+    ok(`합성 노래(보컬 = 반주)에서 원곡 멜로디 옥타브 무시 정확도 ${(100 * r.chroma / r.gtV).toFixed(1)}% (75% 이상)`, () => assert.ok(r.chroma / r.gtV >= 0.75));
+  }
   console.log(`\n${pass}개 통과${process.exitCode ? ' (실패 있음)' : ''}`);
 })();

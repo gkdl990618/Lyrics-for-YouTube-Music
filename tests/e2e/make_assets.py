@@ -26,4 +26,7 @@ d.rectangle([0, 45, 480, 315], fill=(20, 120, 125)); d.ellipse([180, 90, 300, 27
 for name, sec in (("silence.webm", 60), ("silence_long.webm", 300)):
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", str(sec),
                     "-c:a", "libopus", "-b:a", "16k", name], check=True)
+# 4) 노래방 모드용: 합성 원곡(스테레오) → webm, 가짜 마이크 소리(wav 그대로 크롬에 넣음)
+subprocess.run(["node", os.path.join(HERE, "make_karaoke_audio.js")], check=True)
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", "karaoke_song.wav", "-c:a", "libopus", "-b:a", "192k", "karaoke.webm"], check=True)
 print("테스트 자료 준비 완료:", HERE)

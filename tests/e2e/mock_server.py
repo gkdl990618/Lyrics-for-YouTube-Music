@@ -20,6 +20,8 @@ DB = [
     dict(id=104, trackName="세 번째", artistName="테스트 가수", albumName="", duration=60, instrumental=False, syncedLyrics=lrc([(3, "C-1 세 번째 곡 가사")]), plainLyrics="x"),
     dict(id=105, trackName="언제나", artistName="김원준", albumName="K", duration=60, instrumental=False, syncedLyrics=lrc([(2, "김원준 가사 첫 줄"), (6, "김원준 둘째 줄")]), plainLyrics="김원준 가사"),
     dict(id=106, trackName="언제나", artistName="Huh Gak", albumName="H", duration=60, instrumental=False, syncedLyrics=None, plainLyrics="허각 가사 첫 줄\n허각 가사 둘째 줄\n허각 가사 셋째 줄"),
+    # 노래방 모드 테스트 곡 (노래 구간: 1-5, 6-10, 11-15, 16-20, 21-25, 26-29.5초)
+    dict(id=110, trackName="노래방 테스트", artistName="K 가수", albumName="", duration=30, instrumental=False, syncedLyrics=lrc([(1, "KARA-1 첫 소절"), (5, ""), (6, "KARA-2 둘째 소절"), (10, ""), (11, "KARA-3 셋째 소절"), (15, ""), (16, "KARA-4 넷째 소절"), (20, ""), (21, "KARA-5 다섯째 소절"), (25, ""), (26, "KARA-6 마지막 소절")]), plainLyrics="x"),
     # 한글 제목 곡의 영어 번역본 (YouTube Music에는 한글 가사 글만 있음)
     dict(id=107, trackName="바라보기", artistName="KO 가수", albumName="", duration=60, instrumental=False, syncedLyrics=lrc([(2, "EN-1 I keep looking at you"), (5, "EN-2 even far away"), (9, "EN-3 I am here")]), plainLyrics="EN"),
     # 영어 제목 + 영어 번역 싱크 (YouTube Music 한글 글과 줄 수가 같음 → 시각만 빌림)
@@ -90,6 +92,8 @@ mp.seekTo = (t) => { M.calls.push('seek' + Math.round(t)); video.currentTime = M
 // YouTube Music 플레이어처럼 "곡 기준" 시간·길이를 돌려줌 (연속 재생 시 <video> 시간은 계속 누적)
 mp.getCurrentTime = () => Math.max(0, video.currentTime - M.base);
 mp.getDuration = () => M.songDur || video.duration;
+window.useKaraoke = () => fetch('/karaoke.webm').then(r => r.blob()).then(b => { video.src = URL.createObjectURL(b); M.base = 0; M.songDur = 30; return video.play(); });
+window.useSilence = () => fetch('/silence.webm').then(r => r.blob()).then(b => { video.src = URL.createObjectURL(b); M.base = 0; M.songDur = 0; });
 window.useLong = () => fetch('/silence_long.webm').then(r => r.blob()).then(b => { video.src = URL.createObjectURL(b); M.base = 0; M.songDur = 60; });
 window.gapless = (i) => { M.base = video.currentTime; M.sel = i; const q = Q[i]; setSong(q.t, q.a, q.al, q.art); history.replaceState(null, '', '/watch?v=' + q.id); };
 mp.getVideoData = () => ({ video_id: Q[M.sel].id }); mp.playVideo = () => video.play(); mp.pauseVideo = () => video.pause();
@@ -176,6 +180,8 @@ class H(BaseHTTPRequestHandler):
             ART_LOG.append(self.path)
             name = "cover_dark.png" if "dark" in u.path else "cover_bright.png" if "bright" in u.path else "thumb_4x3.png"
             return self.send(200, open(os.path.join(HERE, name), "rb").read(), "image/png")
+        if u.path == "/karaoke.webm":
+            return self.send(200, open(os.path.join(HERE, "karaoke.webm"), "rb").read(), "audio/webm")
         if u.path == "/silence_long.webm":
             return self.send(200, open(os.path.join(HERE, "silence_long.webm"), "rb").read(), "audio/webm")
         if u.path == "/silence.webm":

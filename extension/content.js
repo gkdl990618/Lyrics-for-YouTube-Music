@@ -1402,6 +1402,7 @@
     switch (e.code) {
       case 'KeyL': setVisible(!(S.visible || S.pipWin)); break;
       case 'KeyP': togglePip(); break;
+      case 'KeyK': karaokeOn(); break;
       case 'BracketLeft': adjust(-step); break;
       case 'BracketRight': adjust(step); break;
       case 'Enter': if (S.status === 'synced') anchorLine(Math.min(S.lines.length - 1, Math.max(0, S.idx + 1))); break; // 다음 줄이 지금 시작
@@ -1417,6 +1418,7 @@
     chrome.runtime.onMessage.addListener((msg) => {
       if (!msg) return;
       if (msg.type === 'toggle') setVisible(!(S.visible || S.pipWin));
+      if (msg.type === 'micGranted' && K.on && K.mic !== 'on') micConnect(); // 권한 페이지에서 허용함
       if (msg.type === 'aiPartial' && msg.jobKey === S.key && S.aiBusy && S.aiFor === S.key) {
         const lines = C.parseLRC(msg.synced);
         if (!lines.length) return;
@@ -1449,7 +1451,10 @@
   };
   const PRESET_NAMES = { flat: '기본', bass: '저음 강화', vocal: '보컬', treble: '고음 강화', vshape: 'V자 (이어폰)' };
   const MX = { gains: [0, 0, 0, 0, 0], balance: 0, ctx: null, el: null, nodes: null, state: 'off' };
-  const mixerNeeded = () => MX.gains.some((g) => g) || !!MX.balance;
+  // 노래방 모드 상태 (보컬 줄이기·멜로디 분석도 같은 오디오 연결을 씀)
+  const K = { on: false, cut: true, cutAmt: 0.7, mono: false, mic: 'off', micLabel: '', port: null, mel: null, stats: null,
+    melHist: [], micHist: [], pending: [], log: [], key: null, lastT: 0, timer: 0, raf: 0, sideE: 0, midE: 0, center: 64, songTitle: '' };
+  const mixerNeeded = () => MX.gains.some((g) => g) || !!MX.balance || K.on;
   function mixerApply() {
     if (!MX.nodes) return;
     const t = MX.ctx.currentTime;
@@ -1457,6 +1462,10 @@
     const boost = Math.max(0, ...MX.gains); // 올린 만큼 전체 음량을 살짝 낮춰 소리 깨짐 방지
     MX.nodes.pre.gain.setTargetAtTime(Math.pow(10, (-boost * 0.6) / 20), t, 0.02);
     MX.nodes.pan.pan.setTargetAtTime(MX.balance / 100, t, 0.02);
+    const cut = K.on && K.cut && !K.mono ? K.cutAmt : 0; // 보컬 줄이기 (노래방 모드에서만)
+    MX.nodes.dry.gain.setTargetAtTime(1 - cut, t, 0.03);
+    MX.nodes.wet.gain.setTargetAtTime(cut * 1.6, t, 0.03);
+    root.dataset.kcut = String(cut);
   }
   async function mixerEnsure() {
     const v = getVideo();
@@ -1472,7 +1481,24 @@
       if (!MX.ctx) MX.ctx = new AudioContext();
       if (MX.ctx.state !== 'running') await MX.ctx.resume();
       if (MX.ctx.state !== 'running') { MX.state = 'wait'; return false; }
-      const src = MX.ctx.createMediaElementSource(v);
+      const ac = MX.ctx;
+      const src = ac.createMediaElementSource(v);
+      // 보컬 줄이기: 원래 소리(dry) + 가운데(보컬 자리)를 뺀 소리(wet). 160Hz 아래(베이스·킥)는 남김
+      const mono = (g) => { const n = ac.createGain(); n.gain.value = g; n.channelCount = 1; n.channelCountMode = 'explicit'; return n; };
+      const split = ac.createChannelSplitter(2);
+      const dry = ac.createGain(), wet = ac.createGain();
+      wet.gain.value = 0;
+      const mid = mono(1), side = mono(1), gl = mono(0.5), gr = mono(0.5), sl = mono(0.5), sr = mono(-0.5);
+      src.connect(dry); src.connect(split);
+      split.connect(gl, 0); split.connect(gr, 1); gl.connect(mid); gr.connect(mid);
+      split.connect(sl, 0); split.connect(sr, 1); sl.connect(side); sr.connect(side);
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160;
+      const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 160;
+      mid.connect(lp); side.connect(hp); lp.connect(wet); hp.connect(wet);
+      // 원곡 멜로디 분석용 (왼쪽·오른쪽 따로)
+      const aL = ac.createAnalyser(), aR = ac.createAnalyser();
+      aL.fftSize = aR.fftSize = 8192; aL.smoothingTimeConstant = aR.smoothingTimeConstant = 0;
+      split.connect(aL, 0); split.connect(aR, 1);
       const pre = MX.ctx.createGain();
       const f = EQ_BANDS.map((hz, i) => {
         const b = MX.ctx.createBiquadFilter();
@@ -1482,12 +1508,12 @@
         return b;
       });
       const pan = MX.ctx.createStereoPanner();
-      src.connect(pre);
+      dry.connect(pre); wet.connect(pre);
       let node = pre;
       for (const b of f) { node.connect(b); node = b; }
       node.connect(pan);
       pan.connect(MX.ctx.destination);
-      MX.el = v; MX.nodes = { src, pre, f, pan };
+      MX.el = v; MX.nodes = { src, pre, f, pan, dry, wet, aL, aR };
       mixerApply();
       MX.state = 'on';
       return true;
@@ -1510,7 +1536,7 @@
   const sp = el('div', 'ytm5-setpanel');
   const spHead = el('div', 'ytm5-sp-head');
   const spTabs = el('div', 'ytm5-sp-tabs');
-  const TABS = [['mixer', '믹서'], ['ai', 'AI · API'], ['lang', '언어'], ['info', '프로그램 정보']];
+  const TABS = [['mixer', '믹서'], ['karaoke', '노래방'], ['ai', 'AI · API'], ['lang', '언어'], ['info', '프로그램 정보']];
   const tabBtns = {};
   for (const [id, name] of TABS) {
     const b = bindT(el('button', 'ytm5-sp-tab'), 'textContent', name);
@@ -1629,6 +1655,7 @@
     autoIn.checked = S.aiAuto !== false;
     testBtn.disabled = SP.testing || !S.hasKey;
     for (const c in langBtns) langBtns[c].classList.toggle('ytm5-on', c === (S.uiLangPref || 'auto'));
+    renderKaraokeSettings();
   }
   function checkUpdate() {
     updMsg.textContent = T('확인 중…'); updMsg.className = 'ytm5-sp-note';
@@ -1672,6 +1699,10 @@
       case 'download': openUrl(b.dataset.url || GITHUB + '/releases/latest'); break;
       case 'update': checkUpdate(); break;
       case 'test': runTest(); break;
+      case 'k-toggle': karaokeOn(); break;
+      case 'k-mic': if (K.on) micConnect(); break;
+      case 'k-perm': send({ type: 'micPermission' }); break;
+      case 'k-logclear': K.log = []; store.set({ karaokeLog: [] }); renderKaraokeSettings(); break;
     }
   });
   eqIns.forEach(([r], i) => r.addEventListener('input', () => {
@@ -1701,6 +1732,279 @@
     });
   } catch (e) { /* 무시 */ }
 
+  // ---------- 노래방 모드 (시험판): 원곡 멜로디 + 내 음 높이 그래프, 보컬 줄이기 ----------
+  const PZ = window.YTM5Pitch;
+  const kLane = el('div', 'ytm5-klane');
+  const kCanvas = document.createElement('canvas');
+  const kStat = el('div', 'ytm5-kstat');
+  const kNote = el('div', 'ytm5-knote');
+  const kMsg = el('div', 'ytm5-kmsg');
+  kLane.append(kCanvas, kStat, kNote, kMsg);
+  root.insertBefore(kLane, foldRow);
+
+  // 설정 패널 '노래방' 탭
+  const kToggle = sbtn('노래방 모드 켜기', 'k-toggle', true);
+  const kMicState = el('div', 'ytm5-sp-big');
+  const kMicRow = row();
+  const kMicBtn = sbtn('마이크 다시 연결', 'k-mic');
+  const kPermBtn = sbtn('마이크 권한 허용 페이지', 'k-perm');
+  kMicRow.append(kMicBtn, kPermBtn);
+  const kCutLab = el('label', 'ytm5-sp-check');
+  const kCutIn = document.createElement('input'); kCutIn.type = 'checkbox'; kCutIn.tabIndex = -1;
+  kCutLab.append(kCutIn, bindT(el('span'), 'textContent', '보컬 줄이기 (노래방 모드에서만)'));
+  const kCutGrid = el('div', 'ytm5-sp-eq');
+  const kCutRange = document.createElement('input');
+  kCutRange.type = 'range'; kCutRange.min = '20'; kCutRange.max = '100'; kCutRange.step = '5'; kCutRange.tabIndex = -1;
+  const kCutVal = el('span', 'ytm5-sp-val');
+  kCutGrid.append(bindT(el('span', 'ytm5-sp-lab'), 'textContent', '줄이는 정도'), kCutRange, kCutVal);
+  const kMono = note('ytm5-err');
+  const kInfo = bindT(note(), 'textContent', '시험판: 원곡 멜로디는 보컬과 반주가 섞인 소리에서 대략 뽑은 값이라 틀릴 수 있어요. 이어폰을 쓰면 마이크에 원곡 소리가 덜 들어가 더 정확해요. 단축키 Alt+K');
+  const kLogHead = row();
+  kLogHead.append(bindT(el('span', 'ytm5-sp-lab'), 'textContent', '곡별 측정 기록 (최근 20곡)'), sbtn('기록 지우기', 'k-logclear'));
+  const kLogBox = el('div', 'ytm5-klog');
+  pages.karaoke.append(row().appendChild(kToggle).parentNode, kMicState, kMicRow, kCutLab, kCutGrid, kMono, kInfo, kLogHead, kLogBox);
+  kCutIn.addEventListener('change', () => { K.cut = kCutIn.checked; kSave(); mixerApply(); renderKaraokeSettings(); });
+  kCutRange.addEventListener('input', () => { K.cutAmt = (parseInt(kCutRange.value, 10) || 70) / 100; kSave(); mixerApply(); renderKaraokeSettings(); });
+  function kSave() { store.set({ karaoke: { cut: K.cut, cutAmt: K.cutAmt } }); }
+
+  function kReset() {
+    K.mel = PZ.makeMelody(); K.stats = PZ.makeStats();
+    K.melHist = []; K.micHist = []; K.pending = [];
+    K.key = S.key; K.songTitle = (S.track && S.track.title) || ''; K.songArtist = (S.track && S.track.artist) || '';
+  }
+  // 지금 시각이 가사가 있는 줄(노래 부분)인지. 싱크 가사가 없으면 항상 '노래 부분'으로 봄
+  function inVocalAt(t) {
+    if (S.status !== 'synced' || !S.lines.length) return true;
+    ensureAdj();
+    const i = C.findIndex(S.adj, t);
+    if (i < 0 || !S.lines[i].text) return false;
+    return t - S.adj[i].time < 10; // 긴 줄(간주 포함)은 10초까지만
+  }
+  function melAt(t) {
+    const h = K.melHist;
+    let lo = 0, hi = h.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (h[m].t < t) lo = m + 1; else hi = m; }
+    let best = null;
+    for (const i of [lo - 1, lo]) if (h[i] && (!best || Math.abs(h[i].t - t) < Math.abs(best.t - t))) best = h[i];
+    return best && Math.abs(best.t - t) < 0.07 ? best.midi : 0;
+  }
+  async function karaokeOn(on) {
+    const next = on != null ? on : !K.on;
+    if (next === K.on) return;
+    K.on = next;
+    root.classList.toggle('ytm5-kon', K.on);
+    if (K.on) {
+      kReset();
+      await mixerEnsure();
+      mixerApply();
+      clearInterval(K.timer);
+      K.timer = setInterval(kTick, 40);
+      kDraw();
+      micConnect();
+    } else {
+      saveKLog();
+      clearInterval(K.timer); K.timer = 0;
+      micDisconnect();
+      mixerApply();
+    }
+    renderSettings(); queueFit(true);
+  }
+  function kTick() {
+    if (!K.on) return;
+    if (S.key !== K.key) { saveKLog(); kReset(); }
+    if (Date.now() - (K.lastDraw || 0) > 400) kDraw(); // PIP를 열고 닫아도 그리기가 멈추지 않게
+    const v = getVideo();
+    if (!MX.nodes || MX.state !== 'on' || !v || v.paused || !K.mel) return;
+    const t = songTime();
+    if (Math.abs(t - K.lastT) > 1) { K.mel.reset(); K.melHist = []; K.micHist = []; K.pending = []; } // 다른 위치로 이동
+    K.lastT = t;
+    const aL = MX.nodes.aL, aR = MX.nodes.aR, N = aL.fftSize, sr = MX.ctx.sampleRate;
+    if (!K.bufL || K.bufL.length !== N) { K.bufL = new Float32Array(N); K.bufR = new Float32Array(N); }
+    aL.getFloatTimeDomainData(K.bufL); aR.getFloatTimeDomainData(K.bufR);
+    // 모노 곡(좌우가 같음)이면 보컬 줄이기가 소리를 다 지우므로 끔
+    let em = 0, es = 0;
+    for (let i = 0; i < N; i += 4) { const a = K.bufL[i], b = K.bufR[i]; em += (a + b) * (a + b); es += (a - b) * (a - b); }
+    K.midE = K.midE * 0.9 + em * 0.1; K.sideE = K.sideE * 0.9 + es * 0.1;
+    if (K.midE > 0.05) {
+      const mono = K.sideE < K.midE * 0.002;
+      if (mono !== K.mono) { K.mono = mono; mixerApply(); renderKaraokeSettings(); }
+    }
+    const tc = t - N / 2 / sr; // 분석 창의 가운데 시각
+    const o = K.mel.push(K.bufL, K.bufR, 0, sr, inVocalAt(tc), tc);
+    if (o) {
+      K.melHist.push({ t: o.t, midi: o.midi });
+      K.stats.addMelody(inVocalAt(o.t), o.midi > 0);
+    }
+    // 내 음: 원곡 멜로디가 확정된 시각까지 비교
+    const lastMel = K.melHist.length ? K.melHist[K.melHist.length - 1].t : -1;
+    while (K.pending.length && K.pending[0].t <= lastMel) {
+      const m = K.pending.shift();
+      m.ref = melAt(m.t);
+      m.d = K.stats.addMic(m.midi, m.ref);
+    }
+    const old = t - 10;
+    while (K.melHist.length && K.melHist[0].t < old) K.melHist.shift();
+    while (K.micHist.length && K.micHist[0].t < old) K.micHist.shift();
+  }
+  function onMic(d) {
+    if (!K.on) return;
+    K.micLevel = d.rms;
+    const v = getVideo();
+    if (!v || v.paused) return;
+    const t = songTime() - (Date.now() - d.at) / 1000;
+    const voiced = d.f0 > 0 && d.conf > 0.5 && d.rms > 0.006;
+    const m = { t, midi: voiced ? PZ.hzToMidi(d.f0) : 0, d: null, ref: undefined };
+    K.micHist.push(m);
+    if (voiced) K.pending.push(m);
+  }
+  async function micConnect() {
+    K.mic = 'starting'; K.micErr = ''; renderKaraokeSettings();
+    const r = await send({ type: 'micStart' });
+    if (!K.on) return;
+    if (!r || !r.ok) {
+      K.mic = r && r.need === 'permission' ? 'need' : 'error';
+      K.micErr = r ? r.message || r.error || '' : '';
+      renderKaraokeSettings();
+      return;
+    }
+    try { if (K.port) K.port.disconnect(); } catch (e) { /* 무시 */ }
+    try {
+      K.port = chrome.runtime.connect({ name: 'ytm5-mic' });
+      K.port.onMessage.addListener(onMic);
+      K.port.onDisconnect.addListener(() => { K.port = null; if (K.on && K.mic === 'on') { K.mic = 'error'; K.micErr = T('마이크 연결이 끊겼어요'); renderKaraokeSettings(); } });
+      K.mic = 'on'; K.micLabel = r.label || '';
+    } catch (e) { K.mic = 'error'; K.micErr = String((e && e.message) || e); }
+    renderKaraokeSettings();
+  }
+  function micDisconnect() {
+    try { if (K.port) K.port.disconnect(); } catch (e) { /* 무시 */ }
+    K.port = null; K.mic = 'off';
+    send({ type: 'micStop' });
+  }
+  function saveKLog() {
+    if (!K.stats || K.stats.s.vocalFrames < 75) return; // 노래 부분 3초 이상일 때만
+    const st = K.stats.s;
+    const e = {
+      title: K.songTitle, artist: K.songArtist,
+      detect: Math.round(100 * K.stats.detectRate()),
+      match: st.both >= 30 ? Math.round(100 * K.stats.matchRate()) : null,
+      sang: Math.round(st.micFrames * 0.032), at: Date.now(),
+    };
+    K.log = [e].concat(K.log).slice(0, 20);
+    store.set({ karaokeLog: K.log });
+    renderKaraokeSettings();
+  }
+  const MIC_TEXT = { off: '마이크: 꺼짐', starting: '마이크: 연결 중…', on: '마이크: 연결됨 ✓', need: '마이크: 권한이 필요해요', error: '마이크: 연결하지 못했어요' };
+  function renderKaraokeSettings() {
+    if (!pages.karaoke) return;
+    kToggle.textContent = T(K.on ? '노래방 모드 끄기' : '노래방 모드 켜기');
+    const ms = MIC_TEXT[K.mic] || '';
+    kMicState.textContent = T(ms) + (K.mic === 'on' && K.micLabel ? ` (${K.micLabel})` : K.mic === 'error' && K.micErr ? ` (${K.micErr})` : '');
+    kMicState.classList.toggle('ytm5-warn', K.mic === 'need' || K.mic === 'error');
+    kMicBtn.style.display = K.on && K.mic !== 'on' && K.mic !== 'starting' ? '' : 'none';
+    kPermBtn.style.display = K.mic === 'need' ? '' : 'none';
+    kCutIn.checked = K.cut;
+    kCutRange.value = String(Math.round(K.cutAmt * 100));
+    kCutVal.textContent = Math.round(K.cutAmt * 100) + '%';
+    kCutGrid.style.opacity = K.cut ? '' : '0.4';
+    kMono.textContent = K.on && K.mono ? T('이 곡은 좌우 소리가 같아(모노) 보컬 줄이기를 쓸 수 없어요') : '';
+    kLogBox.textContent = '';
+    if (!K.log.length) kLogBox.append(bindT(el('div', 'ytm5-sp-note'), 'textContent', '아직 기록이 없어요. 노래방 모드를 켜고 한 곡을 불러 보세요.'));
+    for (const e of K.log) {
+      const r = el('div', 'ytm5-klog-row');
+      const name = el('span', 'ytm5-klog-name', e.title + (e.artist ? ' · ' + e.artist : ''));
+      const val = el('span', 'ytm5-klog-val', T('검출 {a}% · 일치 {b}', { a: e.detect, b: e.match == null ? '—' : e.match + '%' }) + ` · ${Math.floor(e.sang / 60)}:${String(e.sang % 60).padStart(2, '0')}`);
+      r.append(name, val);
+      kLogBox.append(r);
+    }
+  }
+  // 그래프: 오른쪽 세로선 = 지금. 회색 띠 = 원곡 멜로디, 색 선 = 내 음 (초록 ±1반음, 노랑 ±2.5반음, 빨강 그 밖, 흰색 = 비교 전)
+  function kDraw() {
+    K.lastDraw = Date.now();
+    if (!K.on) return;
+    const win = kCanvas.ownerDocument.defaultView || window;
+    try { win.requestAnimationFrame(() => { if (K.on) kDraw(); }); } catch (e) { /* 창 닫힘 */ }
+    const w = kLane.clientWidth, h = kLane.clientHeight;
+    if (!w || !h) return;
+    const dpr = win.devicePixelRatio || 1;
+    if (kCanvas.width !== Math.round(w * dpr) || kCanvas.height !== Math.round(h * dpr)) { kCanvas.width = Math.round(w * dpr); kCanvas.height = Math.round(h * dpr); }
+    const g = kCanvas.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const fg = (win.getComputedStyle(root).getPropertyValue('--ytm5-fg') || '255, 255, 255').trim();
+    const now = songTime(), span = 6, ahead = 0.4, t0 = now - span;
+    const X = (t) => ((t - t0) / (span + ahead)) * w;
+    // 가운데 음 높이: 최근 원곡 멜로디(없으면 내 음)의 중앙값을 천천히 따라감
+    const rec = K.melHist.filter((m) => m.midi && m.t > now - 8).map((m) => m.midi);
+    const mine = K.micHist.filter((m) => m.midi && m.t > now - 4).map((m) => m.midi);
+    const pool = rec.length > 5 ? rec : mine;
+    if (pool.length) { const sorted = pool.slice().sort((a, b) => a - b); const med = sorted[sorted.length >> 1]; K.center += (med - K.center) * 0.08; }
+    const range = 9;
+    const Y = (m) => h / 2 - ((m - K.center) / range) * (h / 2 - 8);
+    // 눈금 (반음마다, C는 진하게 + 이름)
+    g.lineWidth = 1;
+    g.font = '10px system-ui, sans-serif';
+    for (let m = Math.ceil(K.center - range); m <= Math.floor(K.center + range); m++) {
+      const y = Math.round(Y(m)) + 0.5;
+      const isC = ((m % 12) + 12) % 12 === 0;
+      g.strokeStyle = `rgba(${fg}, ${isC ? 0.16 : 0.05})`;
+      g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+      if (isC) { g.fillStyle = `rgba(${fg}, 0.45)`; g.fillText(PZ.noteName(m), 4, y - 2); }
+    }
+    // 원곡 멜로디 (굵은 띠)
+    const band = Math.max(4, ((h / 2 - 8) / range) * 0.85);
+    g.lineCap = 'round';
+    g.lineWidth = band;
+    g.strokeStyle = `rgba(${fg}, 0.32)`;
+    g.beginPath();
+    let prev = null;
+    for (const m of K.melHist) {
+      if (m.t < t0 - 0.1) continue;
+      if (m.midi && prev && prev.midi && m.t - prev.t < 0.1 && Math.abs(m.midi - prev.midi) < 1.5) { g.lineTo(X(m.t), Y(m.midi)); }
+      else if (m.midi) { g.moveTo(X(m.t), Y(m.midi)); g.lineTo(X(m.t) + 0.1, Y(m.midi)); }
+      prev = m;
+    }
+    g.stroke();
+    // 내 음 (옥타브를 원곡에 맞춰 옮겨 그림)
+    g.lineWidth = 3;
+    prev = null;
+    let last = null;
+    for (const m of K.micHist) {
+      if (m.t < t0 - 0.1 || !m.midi) { prev = null; continue; }
+      const ref = m.ref || melAt(m.t) || (prev && prev.y0) || K.center;
+      const y = Y(PZ.foldNear(m.midi, ref));
+      const col = m.d == null ? `rgba(${fg}, 0.85)` : Math.abs(m.d) <= 1 ? '#3ddc84' : Math.abs(m.d) <= 2.5 ? '#ffc94d' : '#ff6b6b';
+      if (prev && m.t - prev.t < 0.1 && Math.abs(y - prev.y) < h / 4) {
+        g.strokeStyle = col; g.beginPath(); g.moveTo(X(prev.t), prev.y); g.lineTo(X(m.t), y); g.stroke();
+      }
+      prev = { t: m.t, y, y0: ref };
+      last = m;
+    }
+    if (last && now - last.t < 0.3) { g.fillStyle = `rgba(${fg}, 0.95)`; g.beginPath(); g.arc(X(last.t), prev.y, 4, 0, Math.PI * 2); g.fill(); }
+    // 지금 선 + 마이크 크기
+    g.strokeStyle = `rgba(${fg}, 0.35)`; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(Math.round(X(now)) + 0.5, 0); g.lineTo(Math.round(X(now)) + 0.5, h); g.stroke();
+    if (K.mic === 'on') {
+      const lv = Math.min(1, Math.sqrt((K.micLevel || 0) / 0.2));
+      g.fillStyle = `rgba(${fg}, 0.12)`; g.fillRect(w - 6, 4, 3, h - 8);
+      g.fillStyle = lv > 0.05 ? '#3ddc84' : `rgba(${fg}, 0.3)`; g.fillRect(w - 6, h - 4 - (h - 8) * lv, 3, (h - 8) * lv);
+    }
+    // 글자
+    const st = K.stats ? K.stats.s : null;
+    kStat.textContent = st && st.vocalFrames > 10
+      ? T('원곡 멜로디 {a}% · 음정 일치 {b}', { a: Math.round(100 * K.stats.detectRate()), b: st.both >= 10 ? Math.round(100 * K.stats.matchRate()) + '%' : '—' })
+      : T('노래방 모드 (시험판)');
+    const lastMel = [...K.melHist].reverse().find((m) => m.midi && now - m.t < 1);
+    kNote.textContent = (last && now - last.t < 0.4 ? T('나') + ' ' + PZ.noteName(last.midi) : '') + (lastMel ? '  ·  ' + T('원곡') + ' ' + PZ.noteName(lastMel.midi) : '');
+    let msg = '';
+    if (MX.state === 'wait') msg = T('YouTube Music 화면을 한 번 누르면 시작돼요');
+    else if (MX.state === 'error') msg = T('이 페이지에서는 소리를 분석할 수 없어요');
+    else if (K.mic === 'need') msg = T('마이크 권한이 필요해요 · ⚙ → 노래방에서 허용해 주세요');
+    else if (K.mic === 'error') msg = T('마이크를 연결하지 못했어요 · ⚙ → 노래방');
+    else if (K.mic === 'starting') msg = T('마이크 연결 중…');
+    kMsg.textContent = msg;
+  }
+
   // 언어가 바뀌면 고정 글자와 화면을 다시 씀
   I18N.init(() => { applyStaticLang(); renderSettings(); render(); queueFit(true); }).then(() => { applyStaticLang(); render(); });
 
@@ -1711,7 +2015,9 @@
     fetch(chrome.runtime.getURL('content.css')).then((r) => r.text()).then((t) => { cssText = t; }).catch(() => {});
   } catch (e) { /* 무시 */ }
 
-  store.get(['offsets', 'pos', 'visible', 'listOpen', 'ctrlOpen', 'geminiKey', 'aiAuto', 'mixer', 'uiLang']).then((v) => {
+  store.get(['offsets', 'pos', 'visible', 'listOpen', 'ctrlOpen', 'geminiKey', 'aiAuto', 'mixer', 'uiLang', 'karaoke', 'karaokeLog']).then((v) => {
+    if (v.karaoke) { K.cut = v.karaoke.cut !== false; K.cutAmt = v.karaoke.cutAmt || 0.7; }
+    if (Array.isArray(v.karaokeLog)) K.log = v.karaokeLog;
     if (v.mixer) { MX.gains = (v.mixer.gains || MX.gains).slice(0, 5); MX.balance = v.mixer.balance || 0; }
     S.uiLangPref = v.uiLang || 'auto';
     if (mixerNeeded()) mixerEnsure().then(renderMixer);

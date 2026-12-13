@@ -4,6 +4,7 @@ from playwright.sync_api import sync_playwright
 
 EXT = sys.argv[1]
 SHOTS = sys.argv[2]
+HERE = os.path.dirname(os.path.abspath(__file__))
 results = []
 def check(name, cond, detail=""):
     results.append((name, bool(cond)))
@@ -46,7 +47,8 @@ with sync_playwright() as p:
         udd, executable_path=os.environ.get("CHROME_PATH", "/usr/bin/google-chrome"), headless=False, no_viewport=True, locale="ko-KR",
         args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}",
               "--host-resolver-rules=MAP music.youtube.com 127.0.0.1, MAP lrclib.net 127.0.0.1, MAP lh3.googleusercontent.com 127.0.0.1, MAP i.ytimg.com 127.0.0.1, MAP generativelanguage.googleapis.com 127.0.0.1, MAP api.github.com 127.0.0.1, MAP github.com 127.0.0.1, MAP scholar.google.com 127.0.0.1, MAP aistudio.google.com 127.0.0.1",
-              "--ignore-certificate-errors", "--no-proxy-server", "--autoplay-policy=no-user-gesture-required", "--lang=ko-KR"])
+              "--ignore-certificate-errors", "--no-proxy-server", "--autoplay-policy=no-user-gesture-required", "--lang=ko-KR",
+              "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", f"--use-file-for-fake-audio-capture={os.path.join(HERE, 'mic_a3.wav')}"])
     page = ctx.pages[0] if ctx.pages else ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -433,7 +435,7 @@ with sync_playwright() as p:
     page.click("#ytm5-root [data-act=settings]"); page.wait_for_timeout(300)
     rb = page.locator("#ytm5-root").bounding_box(); pb2 = page.locator("#ytm5-root .ytm5-setpanel").bounding_box()
     tabs = page.evaluate("[...document.querySelectorAll('#ytm5-root .ytm5-sp-tab')].map(e => e.textContent)")
-    check(f"설정 버튼 → 패널 전체를 덮는 설정 화면, 탭 {tabs}", pb2 and abs(pb2["width"] - rb["width"]) < 2 and abs(pb2["height"] - rb["height"]) < 2 and tabs == ["믹서", "AI · API", "언어", "프로그램 정보"], (rb, pb2))
+    check(f"설정 버튼 → 패널 전체를 덮는 설정 화면, 탭 {tabs}", pb2 and abs(pb2["width"] - rb["width"]) < 2 and abs(pb2["height"] - rb["height"]) < 2 and tabs == ["믹서", "노래방", "AI · API", "언어", "프로그램 정보"], (rb, pb2))
     page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/24_settings_mixer.png")
     page.click("#ytm5-root .ytm5-sp-chip[data-preset=bass]"); page.wait_for_timeout(500)
     mx = page.evaluate("(() => { const r = document.querySelector('#ytm5-root'); return { st: r.dataset.mixer, vals: [...r.querySelectorAll('.ytm5-sp-eq .ytm5-sp-val')].map(e => e.textContent), on: r.querySelector('.ytm5-sp-chip.ytm5-on').dataset.preset }; })()")
@@ -463,7 +465,7 @@ with sync_playwright() as p:
     page.click("#ytm5-root .ytm5-sp-tab[data-tab=info]")
     page.wait_for_function("() => document.querySelector('#ytm5-root .ytm5-sp-page[data-page=info] .ytm5-sp-note').textContent.includes('9.9.9')", timeout=8000)
     info = page.evaluate("(() => { const p = document.querySelector('#ytm5-root .ytm5-sp-page[data-page=info]'); return { txt: p.textContent, dl: getComputedStyle(p.querySelector('[data-sp=download]')).display }; })()")
-    check("프로그램 정보: 버전 · 만든이 · 다운로드 사이트 + 새 버전(v9.9.9) 알림", "v1.8.0" in info["txt"] and "Yoo Donghyeon" in info["txt"] and "github.com/gkdl990618/Lyrics-for-YouTube-Music" in info["txt"] and info["dl"] != "none", info)
+    check("프로그램 정보: 버전 · 만든이 · 다운로드 사이트 + 새 버전(v9.9.9) 알림", ("v" + json.load(open(os.path.join(EXT, "manifest.json")))["version"]) in info["txt"] and "Yoo Donghyeon" in info["txt"] and "github.com/gkdl990618/Lyrics-for-YouTube-Music" in info["txt"] and info["dl"] != "none", info)
     page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/25_settings_info.png")
     openlog = lambda: json.loads(page.evaluate("fetch('https://lrclib.net/_openlog').then(r=>r.text())"))
     n_tabs = len(ctx.pages)
@@ -485,14 +487,14 @@ with sync_playwright() as p:
 
     page.click("#ytm5-root .ytm5-sp-tab[data-tab=lang]"); page.click("#ytm5-root .ytm5-sp-lang[data-lang=en]"); page.wait_for_timeout(600)
     en = page.evaluate("(() => { const r = document.querySelector('#ytm5-root'); return { tabs: [...r.querySelectorAll('.ytm5-sp-tab')].map(e => e.textContent), list: r.querySelector('[data-act=list] span').textContent, set: r.querySelector('[data-act=settings]').title, next: r.querySelector('[data-act=next]').title }; })()")
-    check(f"언어 → English: 패널 글자 바로 바뀜 ({en['tabs']}, {en['list']})", en["tabs"] == ["Mixer", "AI · API", "Language", "About"] and en["list"] == "Queue" and en["next"] == "Next", en)
+    check(f"언어 → English: 패널 글자 바로 바뀜 ({en['tabs']}, {en['list']})", en["tabs"] == ["Mixer", "Karaoke", "AI · API", "Language", "About"] and en["list"] == "Queue" and en["next"] == "Next", en)
     with ctx.expect_page(timeout=8000) as pinfo3:
         page.click("#ytm5-root .ytm5-sp-tab[data-tab=ai]"); page.click("#ytm5-root [data-sp=open-options]")
     opt3 = pinfo3.value; opt3.wait_for_load_state(); opt3.wait_for_timeout(400)
     check("설정 페이지도 영어", "Get a Gemini API key" in opt3.text_content("body") and opt3.get_attribute("#key", "placeholder") == "Paste your API key", opt3.text_content("h2"))
     opt3.close(); page.bring_to_front()
     for code, word in (("es", "Mezclador"), ("ja", "ミキサー"), ("zh", "混音器")):
-        page.click("#ytm5-root .ytm5-sp-tab:nth-child(3)"); page.click(f"#ytm5-root .ytm5-sp-lang[data-lang={code}]"); page.wait_for_timeout(400)
+        page.click("#ytm5-root .ytm5-sp-tab[data-tab=lang]"); page.click(f"#ytm5-root .ytm5-sp-lang[data-lang={code}]"); page.wait_for_timeout(400)
         check(f"언어 → {code}: '{word}'", page.text_content("#ytm5-root .ytm5-sp-tab[data-tab=mixer]") == word, page.text_content("#ytm5-root .ytm5-sp-tab[data-tab=mixer]"))
     page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/26_settings_zh.png")
     page.click("#ytm5-root .ytm5-sp-lang[data-lang=ko]"); page.wait_for_timeout(400)
@@ -677,6 +679,57 @@ with sync_playwright() as p:
     page.wait_for_function("() => !documentPictureInPicture.window && !!document.querySelector('#ytm5-root')", timeout=5000)
     page.wait_for_timeout(300)
     check("'⧉ 탭으로' → 패널이 탭 안으로 복귀", page.is_visible("#ytm5-root") and page.text_content("#ytm5-root button[data-act=pip]") == "⧉ PIP")
+
+    print("[노래방 모드 (시험판)]")
+    page.evaluate("playVid('karaoke', '노래방 테스트', 'K 가수', '', ART.dark)")
+    page.evaluate("useKaraoke()")
+    wait_lyrics(page, "KARA-", timeout=10000)
+    page.click("#ytm5-root [data-act=settings]"); page.wait_for_timeout(200)
+    page.click("#ytm5-root .ytm5-sp-tab[data-tab=karaoke]"); page.wait_for_timeout(200)
+    check("설정에 '노래방' 탭 (믹서 다음)", page.evaluate("[...document.querySelectorAll('#ytm5-root .ytm5-sp-tab')].map(e => e.dataset.tab)")[:2] == ["mixer", "karaoke"])
+    page.click("#ytm5-root [data-sp=k-toggle]")
+    try:
+        page.wait_for_function("() => /연결됨|권한/.test(document.querySelector('#ytm5-root .ytm5-sp-page[data-page=karaoke] .ytm5-sp-big').textContent)", timeout=10000)
+    except Exception:
+        pass
+    mst = page.text_content("#ytm5-root .ytm5-sp-page[data-page=karaoke] .ytm5-sp-big")
+    if "권한" in mst:  # 확장 프로그램 주소에서 권한 받기
+        with ctx.expect_page(timeout=8000) as pinfo4:
+            page.click("#ytm5-root [data-sp=k-perm]")
+        micpg = pinfo4.value; micpg.wait_for_load_state()
+        check("권한 페이지는 확장 프로그램 주소(YouTube Music 페이지가 아님)", micpg.url.startswith("chrome-extension://") and micpg.url.endswith("/mic.html"), micpg.url)
+        micpg.click("#go"); page.bring_to_front()
+        page.wait_for_function("() => /연결됨/.test(document.querySelector('#ytm5-root .ytm5-sp-page[data-page=karaoke] .ytm5-sp-big').textContent)", timeout=10000)
+        mst = page.text_content("#ytm5-root .ytm5-sp-page[data-page=karaoke] .ytm5-sp-big")
+    check(f"노래방 모드 켜기 → 마이크 연결 ({mst})", "연결됨" in mst, mst)
+    tg = ctx.new_cdp_session(page).send("Target.getTargets")["targetInfos"]
+    offs = [x["url"] for x in tg if x["url"].startswith("chrome-extension://") and x["url"].endswith("/offscreen.html")]
+    no_gum = "getUserMedia" not in open(os.path.join(EXT, "content.js"), encoding="utf-8").read()
+    check("마이크는 확장 프로그램의 보이지 않는 페이지(offscreen.html)가 사용, YouTube Music 페이지 쪽 코드는 마이크를 직접 안 씀", len(offs) == 1 and no_gum, (offs, no_gum))
+    page.keyboard.press("Escape")
+    page.evaluate("(() => { const v = document.querySelector('video'); v.currentTime = 0; return v.play(); })()")
+    page.wait_for_timeout(9500)
+    kst = page.text_content("#ytm5-root .ytm5-kstat"); knt = page.text_content("#ytm5-root .ytm5-knote")
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"(\d+)%", kst)]
+    check(f"원곡 멜로디(A4)를 찾고 내 음(A3, 한 옥타브 아래)과 옥타브 무시 비교: '{kst}'", len(nums) == 2 and nums[0] >= 60 and nums[1] >= 70, kst)
+    check(f"지금 음 표시: '{knt.strip()}'", "A3" in knt and "A4" in knt, knt)
+    green = page.evaluate("""(() => { const c = document.querySelector('#ytm5-root .ytm5-klane canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let g = 0, band = 0;
+      for (let i = 0; i < d.length; i += 4) { if (d[i] < 120 && d[i + 1] > 180 && d[i + 2] > 100 && d[i + 2] < 170) g++; } return g; })()""")
+    check(f"그래프에 내 음이 초록(±1반음 일치)으로 그려짐 (초록 점 {green}개)", green > 200, green)
+    check("보컬 줄이기 적용 (기본 70%)", page.get_attribute("#ytm5-root", "data-kcut") == "0.7", page.get_attribute("#ytm5-root", "data-kcut"))
+    page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/27_karaoke.png")
+    page.keyboard.press("Alt+KeyK"); page.wait_for_timeout(400)
+    check("Alt+K → 노래방 모드 끄기 (그래프 숨김, 보컬 줄이기 해제)", page.locator("#ytm5-root .ytm5-klane").bounding_box() is None and page.get_attribute("#ytm5-root", "data-kcut") == "0")
+    page.wait_for_timeout(4500)
+    tg = ctx.new_cdp_session(page).send("Target.getTargets")["targetInfos"]
+    check("노래방 모드를 끄면 몇 초 뒤 마이크 페이지도 닫힘 (마이크 꺼짐)", not any(x["url"].endswith("/offscreen.html") for x in tg))
+    page.click("#ytm5-root [data-act=settings]"); page.click("#ytm5-root .ytm5-sp-tab[data-tab=karaoke]"); page.wait_for_timeout(200)
+    logrow = page.text_content("#ytm5-root .ytm5-klog")
+    check(f"곡별 측정 기록 저장: '{logrow[:60]}'", "노래방 테스트" in logrow and "검출" in logrow, logrow)
+    page.keyboard.press("Escape")
+    page.evaluate("document.querySelector('video').pause()")
+    page.evaluate("useSilence()")
 
     print("[새로고침 후 설정 유지]")
     page.click("#ytm5-root [data-act=list]"); page.wait_for_timeout(300)
