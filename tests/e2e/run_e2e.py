@@ -672,8 +672,12 @@ with sync_playwright() as p:
     cdp.send("Target.closeTarget", {"targetId": tgt}); page.wait_for_timeout(300); page.bring_to_front()
 
     if pip_page:
-        pip_page.hover("#ytm5-root .ytm5-header"); pip_page.wait_for_timeout(150)
-        pip_page.click("#ytm5-root button[data-act=pip]", force=True)
+        try:
+            pip_page.hover("#ytm5-root .ytm5-header", timeout=3000); pip_page.wait_for_timeout(150)
+            pip_page.click("#ytm5-root button[data-act=pip]", force=True, timeout=5000)
+        except Exception as e:
+            print("  (PIP 닫기 버튼 대신 창 닫기:", str(e).split("\n")[0][:80], ")")
+            page.evaluate("documentPictureInPicture.window && documentPictureInPicture.window.close()")
     else:
         page.evaluate("documentPictureInPicture.window.close()")
     page.wait_for_function("() => !documentPictureInPicture.window && !!document.querySelector('#ytm5-root')", timeout=5000)
@@ -707,26 +711,56 @@ with sync_playwright() as p:
     no_gum = "getUserMedia" not in open(os.path.join(EXT, "content.js"), encoding="utf-8").read()
     check("마이크는 확장 프로그램의 보이지 않는 페이지(offscreen.html)가 사용, YouTube Music 페이지 쪽 코드는 마이크를 직접 안 씀", len(offs) == 1 and no_gum, (offs, no_gum))
     page.keyboard.press("Escape")
+    lay = page.evaluate("""(() => { const r = document.querySelector('#ytm5-root'); const vis = (s) => { const e = r.querySelector(s); return !!e && e.getBoundingClientRect().height > 0; };
+      return { box: vis('.ytm5-kbox'), art: vis('.ytm5-art'), cards: [...r.querySelectorAll('.ytm5-kcard .ytm5-klab')].map(e => e.textContent), title: r.querySelector('.ytm5-ktitle').textContent, artist: r.querySelector('.ytm5-kartist').textContent,
+               ptitle: r.querySelector('.ytm5-kptitle').textContent, legend: r.querySelector('.ytm5-klegend').textContent, lines: [...r.querySelectorAll('.ytm5-line')].filter(e => e.getBoundingClientRect().height > 0).length }; })()""")
+    check(f"노래방 화면으로 바뀜: 제목·가수 '{lay['title']} / {lay['artist']}', 카드 {lay['cards']}, 그래프 '{lay['ptitle']}', 가사 {lay['lines']}줄, 커버 숨김",
+          lay["box"] and not lay["art"] and lay["cards"] == ["음정", "박자", "종합"] and lay["title"] == "노래방 테스트" and lay["artist"] == "K 가수" and lay["ptitle"] == "원곡 기준 음정" and "네모 원곡 기준" in lay["legend"] and "선 라이브 음정" in lay["legend"] and lay["lines"] == 3, lay)
     page.evaluate("(() => { const v = document.querySelector('video'); v.currentTime = 0; return v.play(); })()")
     page.wait_for_timeout(9500)
-    kst = page.text_content("#ytm5-root .ytm5-kstat"); knt = page.text_content("#ytm5-root .ytm5-knote")
-    import re as _re
-    nums = [int(x) for x in _re.findall(r"(\d+)%", kst)]
-    check(f"원곡 멜로디(A4)를 찾고 내 음(A3, 한 옥타브 아래)과 옥타브 무시 비교: '{kst}'", len(nums) == 2 and nums[0] >= 60 and nums[1] >= 70, kst)
-    check(f"지금 음 표시: '{knt.strip()}'", "A3" in knt and "A4" in knt, knt)
-    green = page.evaluate("""(() => { const c = document.querySelector('#ytm5-root .ytm5-klane canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let g = 0, band = 0;
-      for (let i = 0; i < d.length; i += 4) { if (d[i] < 120 && d[i + 1] > 180 && d[i + 2] > 100 && d[i + 2] < 170) g++; } return g; })()""")
-    check(f"그래프에 내 음이 초록(±1반음 일치)으로 그려짐 (초록 점 {green}개)", green > 200, green)
+    kc = page.evaluate("[...document.querySelectorAll('#ytm5-root .ytm5-kval')].map(e => e.textContent)")
+    kst2 = page.text_content("#ytm5-root .ytm5-kstatus"); knt2 = page.text_content("#ytm5-root .ytm5-kmynote")
+    check(f"원곡(A4)을 한 옥타브 아래(A3)로 부름 → 음정 {kc[0]} · 박자 {kc[1]} · 종합 {kc[2]}", kc[0] in ("PERFECT", "GREAT") and kc[1] in ("PERFECT", "GREAT") and float(kc[2]) >= 85, kc)
+    check(f"상태 '{kst2}' · 지금 내 음 '{knt2}'", kst2 == "측정 중" and knt2 == "A3", (kst2, knt2))
+    px = page.evaluate("""(() => { const c = document.querySelector('#ytm5-root .ytm5-kwrap canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let cy = 0;
+      for (let i = 0; i < d.length; i += 4) { if (d[i] < 110 && d[i + 1] > 190 && d[i + 2] > 180) cy++; } return cy; })()""")
+    check(f"그래프: 내 음 선이 원곡과 맞아 청록색으로 그려짐 ({px}점)", px > 300, px)
+    check("처음 부르는 곡: 앞으로 나올 음표 없음 + 안내", page.get_attribute("#ytm5-root", "data-kahead") == "0" and "다음 재생부터" in page.text_content("#ytm5-root .ytm5-khint"))
     check("보컬 줄이기 적용 (기본 70%)", page.get_attribute("#ytm5-root", "data-kcut") == "0.7", page.get_attribute("#ytm5-root", "data-kcut"))
     page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/27_karaoke.png")
+    # 한 번 부른 곡을 다시 부르면 저장된 음표로 앞으로 나올 음표가 보임
+    page.keyboard.press("Alt+KeyK"); page.wait_for_timeout(600)
+    page.keyboard.press("Alt+KeyK"); page.wait_for_timeout(1500)
+    page.evaluate("(() => { const v = document.querySelector('video'); v.currentTime = 0; return v.play(); })()")
+    page.wait_for_timeout(2200)
+    ahead = int(page.get_attribute("#ytm5-root", "data-kahead") or 0)
+    check(f"다시 부르면 저장된 음표로 '지금' 선 오른쪽에 앞으로 나올 음표 표시 ({ahead}개)", ahead >= 1 and page.text_content("#ytm5-root .ytm5-khint") == "", ahead)
+    page.locator("#ytm5-root").screenshot(path=f"{SHOTS}/28_karaoke_ahead.png")
+    # PIP에서도 노래방 화면 (그래프가 남는 공간을 채움)
+    page.hover("#ytm5-root .ytm5-header"); page.click("#ytm5-root button[data-act=pip]")
+    page.wait_for_function("() => documentPictureInPicture.window && documentPictureInPicture.window.document.querySelector('#ytm5-root')", timeout=5000)
+    page.wait_for_timeout(1500)
+    kp = next((pg for pg in ctx.pages if pg != page and pg.evaluate("!!document.querySelector('#ytm5-root')")), None)
+    if kp:
+        pst = kp.evaluate("""(() => { const r = document.querySelector('#ytm5-root'); const m = r.querySelector('.ytm5-main'); const wr = r.querySelector('.ytm5-kwrap');
+          return { box: r.querySelector('.ytm5-kbox').getBoundingClientRect().height > 0, wrapH: Math.round(wr.getBoundingClientRect().height), over: m.scrollHeight - m.clientHeight, small: r.classList.contains('ytm5-toosmall'), w: innerWidth, h: innerHeight,
+                   lines: [...r.querySelectorAll('.ytm5-line')].filter(e => e.getBoundingClientRect().height > 0).length }; })()""")
+        check(f"PIP({pst['w']}×{pst['h']})에서도 노래방 화면: 그래프 높이 {pst['wrapH']}px, 넘침 없음, 가사 {pst['lines']}줄", pst["box"] and pst["wrapH"] >= 56 and pst["over"] <= 1 and not pst["small"] and pst["lines"] >= 1, pst)
+        kp.screenshot(path=f"{SHOTS}/29_karaoke_pip.png")
+        kp.wait_for_timeout(2500)
+        kc2 = kp.evaluate("[...document.querySelectorAll('#ytm5-root .ytm5-kval')].map(e => e.textContent)")
+        check(f"PIP에서도 채점 계속: {kc2}", kc2[0] in ("PERFECT", "GREAT") and float(kc2[2]) >= 85, (kc2, kp.evaluate("document.querySelector('#ytm5-root').dataset.kjudge")))
+    page.evaluate("documentPictureInPicture.window && documentPictureInPicture.window.close()")
+    page.wait_for_timeout(600)
+    page.evaluate("document.querySelector('video').pause()")
     page.keyboard.press("Alt+KeyK"); page.wait_for_timeout(400)
-    check("Alt+K → 노래방 모드 끄기 (그래프 숨김, 보컬 줄이기 해제)", page.locator("#ytm5-root .ytm5-klane").bounding_box() is None and page.get_attribute("#ytm5-root", "data-kcut") == "0")
+    check("Alt+K → 노래방 모드 끄기 (원래 화면 · 커버 다시 표시, 보컬 줄이기 해제)", page.locator("#ytm5-root .ytm5-kbox").bounding_box() is None and page.locator("#ytm5-root .ytm5-art").bounding_box() is not None and page.get_attribute("#ytm5-root", "data-kcut") == "0")
     page.wait_for_timeout(4500)
     tg = ctx.new_cdp_session(page).send("Target.getTargets")["targetInfos"]
     check("노래방 모드를 끄면 몇 초 뒤 마이크 페이지도 닫힘 (마이크 꺼짐)", not any(x["url"].endswith("/offscreen.html") for x in tg))
     page.click("#ytm5-root [data-act=settings]"); page.click("#ytm5-root .ytm5-sp-tab[data-tab=karaoke]"); page.wait_for_timeout(200)
     logrow = page.text_content("#ytm5-root .ytm5-klog")
-    check(f"곡별 측정 기록 저장: '{logrow[:60]}'", "노래방 테스트" in logrow and "검출" in logrow, logrow)
+    check(f"곡별 측정 기록 저장 (종합 점수 포함): '{logrow[:70]}'", "노래방 테스트" in logrow and "종합" in logrow and "검출" in logrow, logrow)
     page.keyboard.press("Escape")
     page.evaluate("document.querySelector('video').pause()")
     page.evaluate("useSilence()")

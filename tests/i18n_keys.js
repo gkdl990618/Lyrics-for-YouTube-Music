@@ -6,7 +6,7 @@ module.exports = function keys(ext) {
   const js = ['content.js', 'background.js', 'options.js', 'mic.js'].map((f) => fs.readFileSync(path.join(ext, f), 'utf8')).join('\n');
   const strRe = /'((?:[^'\\\n]|\\.)*)'/g;
   // T('…'), bindT(x, 'prop', '…'), btn('글', '설명'), ibtn(icon, '설명'), tbtn(icon, '글', '설명')
-  const callRe = /\b(T|bindT|btn|ibtn|tbtn|sbtn)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g;
+  const callRe = /\b(T|bindT|btn|ibtn|tbtn|sbtn|card|lg)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g;
   let m;
   while ((m = callRe.exec(js))) {
     let s; strRe.lastIndex = 0;

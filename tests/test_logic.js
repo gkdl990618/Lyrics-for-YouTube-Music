@@ -368,10 +368,41 @@ const T = { title: '곡', artist: '가수', duration: 120, videoId: 'abc123' };
     st.addMelody(true, true); st.addMelody(true, false); st.addMelody(false, true);
     st.addMic(57, 69); st.addMic(58.8, 69); st.addMic(60, 0);
     ok('측정값: 원곡 멜로디 검출률(노래 부분만) · 음정 일치율(둘 다 소리 있을 때, ±1반음)', () => { assert.strictEqual(st.detectRate(), 0.5); assert.strictEqual(st.matchRate(), 0.5); assert.strictEqual(st.s.micFrames, 3); });
+    const nt = PZ.makeNotes();
+    const seq = [];
+    for (let t = 0; t < 0.6; t += 0.04) seq.push([t, 69 + 0.25 * Math.sin(t * 30)]); // 비브라토가 있는 A4
+    for (let t = 0.6; t < 0.64; t += 0.04) seq.push([t, 70.2]);                       // 한 칸짜리 튐
+    for (let t = 0.64; t < 1.0; t += 0.04) seq.push([t, 69]);
+    for (let t = 1.0; t < 1.5; t += 0.04) seq.push([t, 72.1]);                        // C5로 이동
+    for (let t = 1.5; t < 1.7; t += 0.04) seq.push([t, 0]);
+    for (const [t, m] of seq) nt.push(t, m);
+    nt.flush();
+    ok('음표로 묶기: 비브라토·한 칸 튐은 한 음, 높이가 바뀌면 새 음 → A4(0~1초), C5(1~1.5초)', () => {
+      assert.strictEqual(nt.notes.length, 2, JSON.stringify(nt.notes));
+      assert.strictEqual(nt.notes.map((n) => n.midi).join(','), '69,72');
+      assert.ok(Math.abs(nt.notes[1].t0 - 1.0) < 0.05);
+    });
+    const note = { t0: 1, t1: 2, midi: 69 };
+    const micAt = (f) => { const m = []; for (let t = 0; t < 2.5; t += 0.032) m.push({ t, midi: f(t) }); return m; };
+    ok('음표 채점: 정확히 부름 → PERFECT/PERFECT, 한 옥타브 낮게 → 같은 점수', () => {
+      const a = PZ.judgeNote(note, micAt((t) => (t >= 1 ? 69.1 : 0)));
+      const b = PZ.judgeNote(note, micAt((t) => (t >= 1 ? 57.1 : 0)));
+      assert.strictEqual(a.pitch, 'PERFECT'); assert.strictEqual(a.timing, 'PERFECT'); assert.ok(Math.abs(a.score - b.score) < 1e-9);
+    });
+    ok('음표 채점: 0.6반음 틀림 → GREAT, 2반음 → MISS, 0.25초 늦게 → 박자 GOOD, 안 부름 → MISS', () => {
+      assert.strictEqual(PZ.judgeNote(note, micAt((t) => (t >= 1 ? 69.6 : 0))).pitch, 'GREAT');
+      assert.strictEqual(PZ.judgeNote(note, micAt((t) => (t >= 1 ? 71 : 0))).pitch, 'MISS');
+      assert.strictEqual(PZ.judgeNote(note, micAt((t) => (t >= 1.25 ? 69 : 0))).timing, 'GOOD');
+      const z = PZ.judgeNote(note, micAt(() => 0)); assert.strictEqual(z.pitch, 'MISS'); assert.strictEqual(z.score, 0);
+    });
+    ok('같은 음을 이어 부르는 중이면 박자는 제때로 봄', () => assert.strictEqual(PZ.judgeNote(note, micAt(() => 69)).timing, 'PERFECT'));
     const E = require('./pitch_eval.js');
     const song = E.makeSong(99, { dur: 12, voice: 'female', vocalDb: 0 });
     const r = E.evalMelody(song);
     ok(`합성 노래(보컬 = 반주)에서 원곡 멜로디 옥타브 무시 정확도 ${(100 * r.chroma / r.gtV).toFixed(1)}% (75% 이상)`, () => assert.ok(r.chroma / r.gtV >= 0.75));
+    const sc = E.evalScoring(E.makeSong(11, { dur: 20, voice: 'female', vocalDb: 0 }));
+    const v = [sc.good.total(), sc.late.total(), sc.semitone.total(), sc.silent.total()];
+    ok(`종합 점수 순서: 원곡대로 ${v[0].toFixed(1)} > 0.25초 늦게 ${v[1].toFixed(1)} > 1.5반음 틀림 ${v[2].toFixed(1)} > 안 부름 ${v[3].toFixed(1)}`, () => { assert.ok(v[0] > 95 && v[0] > v[1] && v[1] > v[2] && v[2] >= v[3] && v[3] === 0); });
   }
   console.log(`\n${pass}개 통과${process.exitCode ? ' (실패 있음)' : ''}`);
 })();

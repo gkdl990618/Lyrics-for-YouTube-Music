@@ -195,6 +195,91 @@
     return { push, analyze, reset, state: st, params: P, fftSize: N };
   }
 
+  // ---------- 멜로디 칸 → 음표(네모) ----------
+  // 40ms마다 들어오는 원곡 멜로디(midi 또는 0)를 같은 높이끼리 묶어 { t0, t1, midi(반음 단위) } 음표로 만듦.
+  // 비브라토(±0.3반음)는 한 음으로, 0.75반음 넘게 2칸 이상 바뀌면 새 음, 0.12초보다 짧은 음(미끄러지는 소리)은 버림
+  function makeNotes(opts) {
+    const P = Object.assign({ minDur: 0.12, split: 0.75, gap: 0.09, frame: 0.04 }, opts || {});
+    const out = [];
+    let cur = null;
+    const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
+    function close() {
+      if (cur && cur.t1 + P.frame - cur.t0 >= P.minDur) out.push({ t0: cur.t0, t1: cur.t1 + P.frame, midi: Math.round(med(cur.vals)) });
+      cur = null;
+    }
+    function push(t, midi) {
+      const n0 = out.length;
+      if (!midi) {
+        if (cur && t - cur.t1 > P.gap) close();
+      } else if (!cur) {
+        cur = { t0: t, t1: t, vals: [midi], pend: [] };
+      } else if (Math.abs(midi - med(cur.vals.slice(-12))) > P.split) {
+        cur.pend.push([t, midi]);
+        if (cur.pend.length >= 2) {
+          const pend = cur.pend;
+          close();
+          cur = { t0: pend[0][0], t1: t, vals: pend.map((p) => p[1]), pend: [] };
+        }
+      } else {
+        cur.pend = []; cur.t1 = t; cur.vals.push(midi);
+      }
+      return out.slice(n0);
+    }
+    function flush() { const n0 = out.length; close(); return out.slice(n0); }
+    // 아직 끝나지 않은(지금 부르는 중인) 음표 — 화면에 그리기용
+    function current() {
+      if (!cur || cur.t1 + P.frame - cur.t0 < P.minDur) return null;
+      return { t0: cur.t0, t1: cur.t1 + P.frame, midi: Math.round(med(cur.vals.slice(-12))), open: true };
+    }
+    return { push, flush, current, notes: out };
+  }
+
+  // ---------- 채점 (음표 하나) ----------
+  // mic: [{ t, midi(0=소리 없음) }] 시간순. 옥타브는 무시하고 비교.
+  //  음정: 음표 동안 소리 낸 비율(coverage)과 평균 차이(반음) → PERFECT ≤0.35, GREAT ≤0.7, GOOD ≤1.2, 그 밖 MISS
+  //  박자: 음표 높이(±1반음)에 처음 도착한 시각과 음표 시작의 차이 → PERFECT ≤0.1초, GREAT ≤0.2, GOOD ≤0.3, 그 밖 MISS
+  const GRADE_PT = { PERFECT: 1, GREAT: 0.85, GOOD: 0.6, MISS: 0 };
+  function judgeNote(note, mic) {
+    let lo = 0, hi = mic.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (mic[m].t < note.t0 - 0.35) lo = m + 1; else hi = m; }
+    let total = 0, voiced = 0, sum = 0, arrival = null, prevMatch = false, early = false;
+    for (let i = lo; i < mic.length && mic[i].t <= note.t1; i++) {
+      const f = mic[i];
+      const hit = f.midi ? Math.abs(chromaDiff(f.midi, note.midi)) <= 1 : false;
+      if (f.t < note.t0 - 0.25) { prevMatch = hit; continue; }
+      if (arrival === null && hit) { arrival = f.t; early = prevMatch && f.t < note.t0; }
+      if (!hit) prevMatch = false;
+      if (f.t < note.t0) continue;
+      total++;
+      if (f.midi) { voiced++; sum += Math.abs(chromaDiff(f.midi, note.midi)); }
+    }
+    const coverage = total ? voiced / total : 0;
+    const mean = voiced ? sum / voiced : 6;
+    // 같은 높이를 이어 부르는 중이었다면(앞 음과 같은 음) 제때 도착한 것으로 봄
+    const dt = arrival === null ? null : early ? 0 : arrival - note.t0;
+    const pitch = coverage < 0.3 ? 'MISS' : mean <= 0.35 ? 'PERFECT' : mean <= 0.7 ? 'GREAT' : mean <= 1.2 ? 'GOOD' : 'MISS';
+    const ad = dt === null ? Infinity : Math.abs(dt);
+    const timing = ad <= 0.1 ? 'PERFECT' : ad <= 0.2 ? 'GREAT' : ad <= 0.3 ? 'GOOD' : 'MISS';
+    const ps = voiced ? Math.max(0, Math.min(1, 1 - (mean - 0.25) / 1.25)) * Math.min(1, coverage / 0.7) : 0;
+    const ts = dt === null ? 0 : Math.max(0, Math.min(1, 1 - (ad - 0.06) / 0.34));
+    return { pitch, timing, coverage, mean, dt, score: 0.7 * ps + 0.3 * ts };
+  }
+  // 곡 전체 점수: 음표 길이로 가중한 평균 × 100
+  function makeScorer() {
+    const st = { n: 0, w: 0, sum: 0, last: null, counts: { PERFECT: 0, GREAT: 0, GOOD: 0, MISS: 0 } };
+    return {
+      st,
+      add(note, mic) {
+        if (note.t1 - note.t0 < 0.2) return null; // 0.2초보다 짧은 음표는 멜로디 검출 실수일 가능성이 커서 채점하지 않음
+        const j = judgeNote(note, mic);
+        const w = Math.min(1.5, note.t1 - note.t0);
+        st.n++; st.w += w; st.sum += w * j.score; st.last = j; st.counts[j.pitch]++;
+        return j;
+      },
+      total() { return st.w ? (100 * st.sum) / st.w : 0; },
+    };
+  }
+
   // ---------- 비교 기록 (곡 하나) ----------
   // 원곡 멜로디 검출률(노래 부분 중 멜로디를 찾은 비율)과 내 음 일치율(둘 다 소리 있을 때 ±1반음, 옥타브 무시)
   function makeStats() {
@@ -216,5 +301,5 @@
     };
   }
 
-  g.YTM5Pitch = { NOTE, hzToMidi, midiToHz, noteName, chromaDiff, foldNear, yin, makeFFT, makeMelody, makeStats, MEL };
+  g.YTM5Pitch = { NOTE, hzToMidi, midiToHz, noteName, chromaDiff, foldNear, yin, makeFFT, makeMelody, makeStats, makeNotes, judgeNote, makeScorer, GRADE_PT, MEL };
 })(globalThis);

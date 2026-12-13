@@ -41,6 +41,10 @@
     anchors: [], adj: [], adjDirty: true, nudges: 0, narrow: false, fitLevel: 0,
     tOff: 0, pDur: 0, pDurAt: 0, timeBusy: false, popOpen: false,
   };
+  // 노래방 모드 상태 (보컬 줄이기·멜로디 분석도 같은 오디오 연결을 씀)
+  const K = { on: false, cut: true, cutAmt: 0.7, mono: false, mic: 'off', micLabel: '', port: null, mel: null, stats: null,
+    melHist: [], micHist: [], pending: [], log: [], key: null, lastT: 0, timer: 0, raf: 0, sideE: 0, midE: 0, center: 64, songTitle: '',
+    notes: null, scorer: null, judgeQ: [], cov: [], cache: [], cacheKey: null, lastJudge: null, startT: null };
   const resultCache = new Map();
   const palCache = new Map();
   let offsets = {};
@@ -436,7 +440,7 @@
     pipBtn.textContent = S.pipWin ? (S.narrow && !S.pipWin ? '⧉' : T('⧉ 탭으로')) : (S.narrow ? '⧉' : '⧉ PIP');
     pipBtn.title = T(S.pipWin ? '크롬 탭 안으로 되돌리기 (Alt+P)' : '크롬 밖으로 꺼내기 (Alt+P)');
     // 화면 구성이 바뀌었을 때만 다시 배치 (가사 줄이 넘어갈 때마다 하지 않음)
-    const sig = [S.status, canAi, S.narrow, !!S.track, S.ctrlOpen, S.listOpen].join('|');
+    const sig = [S.status, canAi, S.narrow, !!S.track, S.ctrlOpen, S.listOpen, K.on].join('|');
     if (sig !== S.fitSig) { S.fitSig = sig; queueFit(true); }
   }
 
@@ -519,6 +523,7 @@
     pw.addEventListener('resize', () => queueFit(true));
     pw.addEventListener('pointerdown', volPopOutside, true);
     pw.setInterval(tick, 50); // 크롬 창이 최소화돼도 PIP 창 기준으로 가사 진행
+    queueFit(true); // PIP 창 크기에 맞춰 다시 배치 (창이 열릴 때 resize가 오지 않을 수 있음)
     pw.addEventListener('pagehide', () => {
       S.pipWin = null; S.pipSmall = false;
       root.classList.remove('ytm5-in-pip', 'ytm5-toosmall');
@@ -527,6 +532,7 @@
       updateVisibility();
       S.idx = -99;
       render();
+      queueFit(true);
     }, { once: true });
   }
 
@@ -753,9 +759,17 @@
     FIT_ALL.forEach((c) => root.classList.toggle(c, on.includes(c)));
   }
   // 애니메이션(위로 올라오는 효과)에 영향받지 않는 배치 크기(offsetHeight)로 판단
+  // 노래방 화면(PIP)에서 내용이 창을 넘는 양 (애니메이션 영향 없는 배치 위치로 계산)
+  function kOverflow() {
+    if (!K.on || !S.pipWin) return 0;
+    let bottom = 0;
+    for (const c of main.children) if (c.offsetParent !== null) bottom = Math.max(bottom, c.offsetTop + c.offsetHeight);
+    return bottom - main.clientHeight;
+  }
   function fits() {
     if (root.scrollHeight > root.clientHeight + 1) return false;
     if (main.offsetHeight > top.clientHeight + 1) return false;
+    if (kOverflow() > 1) return false; // 노래방 화면(PIP)에서 내용이 넘침
     if (root.scrollWidth > root.clientWidth + 1) return false;
     if (S.ctrlOpen && S.listOpen && list.offsetParent !== null && list.scrollHeight > list.clientHeight + 1 && list.clientHeight < 76) return false;
     return true;
@@ -764,6 +778,7 @@
     if (root.style.display === 'none' || !root.isConnected) return;
     const pip = !!S.pipWin;
     const W = pip ? S.pipWin.innerWidth : root.getBoundingClientRect().width;
+    if (pip) { S.fitW = S.pipWin.innerWidth; S.fitH = S.pipWin.innerHeight; }
     W_LEVELS.forEach(([lim, cls]) => root.classList.toggle(cls, W < lim));
     const narrow = pip || W < 580;
     if (narrow !== S.narrow) { S.narrow = narrow; render(); }
@@ -815,7 +830,7 @@
   function pipNeed() {
     const pw = S.pipWin, cur = S.fitLevel;
     setLevel(Math.min(cur, PIP_FULL));
-    let dh = Math.max(0, main.offsetHeight - top.clientHeight) + Math.max(0, root.scrollHeight - root.clientHeight);
+    let dh = Math.max(0, main.offsetHeight - top.clientHeight) + Math.max(0, root.scrollHeight - root.clientHeight) + Math.max(0, kOverflow());
     if (S.ctrlOpen && S.listOpen && list.offsetParent !== null && list.scrollHeight > list.clientHeight + 1 && list.clientHeight < 76) dh += 76 - list.clientHeight;
     const o = fitLines();
     let dw = Math.max(0, PIP_MIN_W - pw.innerWidth) + (o.w > 0 ? o.w + 24 : 0) + (o.h > 0 ? 80 : 0);
@@ -1162,6 +1177,8 @@
   // ---------- 재생 시간 추적 (0.05초 간격) ----------
   function tick() {
     if (root.style.display === 'none') return;
+    // PIP 창 크기가 마지막 배치 때와 다르면 다시 배치 (창이 열린 직후 크기가 늦게 정해지는 경우 포함)
+    if (S.pipWin && (S.pipWin.innerWidth !== S.fitW || S.pipWin.innerHeight !== S.fitH)) queueFit(true);
     if (S.ctrlOpen) renderProgress();
     if (S.status !== 'synced' || !S.lines.length) return;
     if (!getVideo()) return;
@@ -1451,9 +1468,6 @@
   };
   const PRESET_NAMES = { flat: '기본', bass: '저음 강화', vocal: '보컬', treble: '고음 강화', vshape: 'V자 (이어폰)' };
   const MX = { gains: [0, 0, 0, 0, 0], balance: 0, ctx: null, el: null, nodes: null, state: 'off' };
-  // 노래방 모드 상태 (보컬 줄이기·멜로디 분석도 같은 오디오 연결을 씀)
-  const K = { on: false, cut: true, cutAmt: 0.7, mono: false, mic: 'off', micLabel: '', port: null, mel: null, stats: null,
-    melHist: [], micHist: [], pending: [], log: [], key: null, lastT: 0, timer: 0, raf: 0, sideE: 0, midE: 0, center: 64, songTitle: '' };
   const mixerNeeded = () => MX.gains.some((g) => g) || !!MX.balance || K.on;
   function mixerApply() {
     if (!MX.nodes) return;
@@ -1732,15 +1746,43 @@
     });
   } catch (e) { /* 무시 */ }
 
-  // ---------- 노래방 모드 (시험판): 원곡 멜로디 + 내 음 높이 그래프, 보컬 줄이기 ----------
+  // ---------- 노래방 모드 (시험판) ----------
+  // 켜면 패널이 노래방 화면으로 바뀜: 곡 제목·가수 → 음정·박자·종합 점수 → 원곡 기준 음정 그래프 → 가사 3줄
+  // 그래프: 네모 = 원곡에서 뽑은 음표, 선 = 마이크로 부른 내 음 (옥타브 무시, 원곡 높이에 맞춰 그림)
+  // 처음 부르는 곡은 지나간 음표만 보이고, 한 번 부른 곡은 저장해 둔 음표로 앞으로 나올 음표도 보여줌
   const PZ = window.YTM5Pitch;
-  const kLane = el('div', 'ytm5-klane');
+  const kBox = el('div', 'ytm5-kbox');
+  const kHead = el('div', 'ytm5-khead');
+  const kTitle = el('div', 'ytm5-ktitle');
+  const kArtist = el('div', 'ytm5-kartist');
+  kHead.append(kTitle, kArtist);
+  const kCards = el('div', 'ytm5-kcards');
+  const card = (label, cls) => {
+    const c = el('div', 'ytm5-kcard' + (cls ? ' ' + cls : ''));
+    const v = el('span', 'ytm5-kval', '—');
+    c.append(bindT(el('span', 'ytm5-klab'), 'textContent', label), v);
+    kCards.append(c);
+    return v;
+  };
+  const cPitch = card('음정'), cTiming = card('박자'), cTotal = card('종합', 'ytm5-ktotal');
+  const kPanel = el('div', 'ytm5-kpanel');
+  const kPHead = el('div', 'ytm5-kphead');
+  const kStatus = el('span', 'ytm5-kstatus');
+  const kMyNote = el('span', 'ytm5-kmynote', '—');
+  const kPRight = el('span', 'ytm5-kpright');
+  kPRight.append(kStatus, kMyNote);
+  kPHead.append(bindT(el('span', 'ytm5-kptitle'), 'textContent', '원곡 기준 음정'), kPRight);
+  const kWrap = el('div', 'ytm5-kwrap');
   const kCanvas = document.createElement('canvas');
-  const kStat = el('div', 'ytm5-kstat');
-  const kNote = el('div', 'ytm5-knote');
   const kMsg = el('div', 'ytm5-kmsg');
-  kLane.append(kCanvas, kStat, kNote, kMsg);
-  root.insertBefore(kLane, foldRow);
+  kWrap.append(kCanvas, kMsg);
+  const kLegend = el('div', 'ytm5-klegend');
+  const lg = (cls, label) => { const s = el('span', 'ytm5-klg'); s.append(el('i', cls), bindT(el('span'), 'textContent', label)); return s; };
+  const kHint = el('span', 'ytm5-khint');
+  kLegend.append(lg('ytm5-sw-note', '네모 원곡 기준'), lg('ytm5-sw-line', '선 라이브 음정'), kHint);
+  kPanel.append(kPHead, kWrap, kLegend);
+  kBox.append(kHead, kCards, kPanel);
+  main.insertBefore(kBox, body);
 
   // 설정 패널 '노래방' 탭
   const kToggle = sbtn('노래방 모드 켜기', 'k-toggle', true);
@@ -1759,18 +1801,59 @@
   kCutGrid.append(bindT(el('span', 'ytm5-sp-lab'), 'textContent', '줄이는 정도'), kCutRange, kCutVal);
   const kMono = note('ytm5-err');
   const kInfo = bindT(note(), 'textContent', '시험판: 원곡 멜로디는 보컬과 반주가 섞인 소리에서 대략 뽑은 값이라 틀릴 수 있어요. 이어폰을 쓰면 마이크에 원곡 소리가 덜 들어가 더 정확해요. 단축키 Alt+K');
+  const kGrade = bindT(note(), 'textContent', '채점: 음정은 음표 동안 평균 차이(PERFECT ≤0.35반음, GREAT ≤0.7, GOOD ≤1.2), 박자는 음표 높이에 도착한 시각(PERFECT ≤0.1초, GREAT ≤0.2, GOOD ≤0.3). 종합 = 음정 70% + 박자 30%, 100점 만점.');
   const kLogHead = row();
   kLogHead.append(bindT(el('span', 'ytm5-sp-lab'), 'textContent', '곡별 측정 기록 (최근 20곡)'), sbtn('기록 지우기', 'k-logclear'));
   const kLogBox = el('div', 'ytm5-klog');
-  pages.karaoke.append(row().appendChild(kToggle).parentNode, kMicState, kMicRow, kCutLab, kCutGrid, kMono, kInfo, kLogHead, kLogBox);
+  pages.karaoke.append(row().appendChild(kToggle).parentNode, kMicState, kMicRow, kCutLab, kCutGrid, kMono, kInfo, kGrade, kLogHead, kLogBox);
   kCutIn.addEventListener('change', () => { K.cut = kCutIn.checked; kSave(); mixerApply(); renderKaraokeSettings(); });
   kCutRange.addEventListener('input', () => { K.cutAmt = (parseInt(kCutRange.value, 10) || 70) / 100; kSave(); mixerApply(); renderKaraokeSettings(); });
   function kSave() { store.set({ karaoke: { cut: K.cut, cutAmt: K.cutAmt } }); }
 
+  // ---------- 곡별 음표 저장 (다음 재생 때 앞으로 나올 음표를 보여주려고) ----------
+  const kNotesKey = (key) => 'kn:' + key;
+  function kLoadCache(key) {
+    K.cache = []; K.cacheKey = key;
+    if (!key) return;
+    store.get([kNotesKey(key)]).then((v) => {
+      const d = v[kNotesKey(key)];
+      if (key === K.cacheKey && d && Array.isArray(d.n)) K.cache = d.n.map(([t0, t1, midi]) => ({ t0, t1, midi }));
+    });
+  }
+  function kSaveCache() {
+    if (!K.notes || !K.cacheKey || !K.cov.length) return;
+    const live = K.notes.notes.slice();
+    if (!live.length) return;
+    const covered = (n) => K.cov.some(([a, b]) => n.t0 < b && n.t1 > a);
+    const merged = K.cache.filter((n) => !covered(n)).concat(live).sort((a, b) => a.t0 - b.t0);
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const key = K.cacheKey;
+    store.get(['knIdx']).then((v) => {
+      const idx = v.knIdx || {};
+      idx[key] = Date.now();
+      const keys = Object.keys(idx).sort((a, b) => idx[b] - idx[a]);
+      const drop = keys.slice(150); // 최근 150곡까지만 보관
+      drop.forEach((k) => delete idx[k]);
+      store.set({ knIdx: idx, [kNotesKey(key)]: { n: merged.map((n) => [r2(n.t0), r2(n.t1), n.midi]), at: Date.now() } });
+      if (drop.length) chrome.storage.local.remove(drop.map(kNotesKey));
+    });
+    if (key === K.cacheKey) K.cache = merged;
+  }
+
   function kReset() {
-    K.mel = PZ.makeMelody(); K.stats = PZ.makeStats();
-    K.melHist = []; K.micHist = []; K.pending = [];
+    K.mel = PZ.makeMelody(); K.stats = PZ.makeStats(); K.notes = PZ.makeNotes(); K.scorer = PZ.makeScorer();
+    K.melHist = []; K.micHist = []; K.pending = []; K.judgeQ = []; K.cov = []; K.lastJudge = null;
     K.key = S.key; K.songTitle = (S.track && S.track.title) || ''; K.songArtist = (S.track && S.track.artist) || '';
+    K.startT = null;
+    kLoadCache(S.key);
+    renderKCards();
+  }
+  function kEndSong() { // 곡을 마치거나 넘길 때: 남은 음표 마무리, 저장, 기록
+    if (!K.notes) return;
+    K.notes.flush().forEach((n) => K.judgeQ.push(n));
+    kJudge(true);
+    kSaveCache();
+    saveKLog();
   }
   // 지금 시각이 가사가 있는 줄(노래 부분)인지. 싱크 가사가 없으면 항상 '노래 부분'으로 봄
   function inVocalAt(t) {
@@ -1799,25 +1882,32 @@
       mixerApply();
       clearInterval(K.timer);
       K.timer = setInterval(kTick, 40);
+      K.saveTimer = setInterval(kSaveCache, 20000);
       kDraw();
       micConnect();
     } else {
-      saveKLog();
+      kEndSong();
       clearInterval(K.timer); K.timer = 0;
+      clearInterval(K.saveTimer);
       micDisconnect();
       mixerApply();
     }
-    renderSettings(); queueFit(true);
+    renderSettings(); render(); queueFit(true);
   }
   function kTick() {
     if (!K.on) return;
-    if (S.key !== K.key) { saveKLog(); kReset(); }
+    if (S.key !== K.key) { kEndSong(); kReset(); }
     if (Date.now() - (K.lastDraw || 0) > 400) kDraw(); // PIP를 열고 닫아도 그리기가 멈추지 않게
     const v = getVideo();
     if (!MX.nodes || MX.state !== 'on' || !v || v.paused || !K.mel) return;
     const t = songTime();
-    if (Math.abs(t - K.lastT) > 1) { K.mel.reset(); K.melHist = []; K.micHist = []; K.pending = []; } // 다른 위치로 이동
+    if (Math.abs(t - K.lastT) > 1) { // 다른 위치로 이동: 지금까지 것은 마무리하고 새로 시작
+      K.notes.flush().forEach((n) => K.judgeQ.push(n));
+      kJudge(true);
+      K.mel.reset(); K.notes = PZ.makeNotes(); K.melHist = []; K.micHist = []; K.pending = []; K.startT = null;
+    }
     K.lastT = t;
+    if (K.startT === null) K.startT = t;
     const aL = MX.nodes.aL, aR = MX.nodes.aR, N = aL.fftSize, sr = MX.ctx.sampleRate;
     if (!K.bufL || K.bufL.length !== N) { K.bufL = new Float32Array(N); K.bufR = new Float32Array(N); }
     aL.getFloatTimeDomainData(K.bufL); aR.getFloatTimeDomainData(K.bufR);
@@ -1834,17 +1924,46 @@
     if (o) {
       K.melHist.push({ t: o.t, midi: o.midi });
       K.stats.addMelody(inVocalAt(o.t), o.midi > 0);
+      const last = K.cov[K.cov.length - 1];
+      if (last && o.t - last[1] < 0.2) last[1] = o.t; else K.cov.push([o.t, o.t]);
+      K.notes.push(o.t, o.midi).forEach((n) => K.judgeQ.push(n));
     }
-    // 내 음: 원곡 멜로디가 확정된 시각까지 비교
+    // 내 음: 원곡 멜로디가 확정된 시각까지 비교 (그래프 색)
     const lastMel = K.melHist.length ? K.melHist[K.melHist.length - 1].t : -1;
     while (K.pending.length && K.pending[0].t <= lastMel) {
       const m = K.pending.shift();
       m.ref = melAt(m.t);
       m.d = K.stats.addMic(m.midi, m.ref);
     }
-    const old = t - 10;
+    kJudge(false);
+    const old = t - 12;
     while (K.melHist.length && K.melHist[0].t < old) K.melHist.shift();
-    while (K.micHist.length && K.micHist[0].t < old) K.micHist.shift();
+    while (K.micHist.length && K.micHist[0].t < old - 1) K.micHist.shift();
+  }
+  // 끝난 음표 채점 (음표가 끝나고 0.15초 뒤 — 마이크 소리가 도착할 시간)
+  function kJudge(force) {
+    const now = K.lastT;
+    let changed = false;
+    while (K.judgeQ.length && (force || K.judgeQ[0].t1 + 0.15 <= now)) {
+      const n = K.judgeQ.shift();
+      if (K.startT === null || n.t0 < K.startT + 0.3 || K.mic !== 'on') continue; // 노래방을 켜기 전·마이크 없이 지나간 음표는 빼고
+      const jd = K.scorer.add(n, K.micHist);
+      if (!jd) continue;
+      K.lastJudge = jd;
+      root.dataset.kjudge = JSON.stringify({ t0: +n.t0.toFixed(2), t1: +n.t1.toFixed(2), midi: n.midi, cov: +K.lastJudge.coverage.toFixed(2), mean: +K.lastJudge.mean.toFixed(2), dt: K.lastJudge.dt == null ? null : +K.lastJudge.dt.toFixed(2), mic: K.micHist.length }); // 테스트 실패 시 원인 확인용
+      changed = true;
+    }
+    if (changed) renderKCards();
+  }
+  const GRADE_CLS = { PERFECT: 'ytm5-g-perfect', GREAT: 'ytm5-g-great', GOOD: 'ytm5-g-good', MISS: 'ytm5-g-miss' };
+  function renderKCards() {
+    const j = K.lastJudge;
+    for (const [elv, g] of [[cPitch, j && j.pitch], [cTiming, j && j.timing]]) {
+      elv.textContent = g || '—';
+      elv.className = 'ytm5-kval' + (g ? ' ' + GRADE_CLS[g] : '');
+      if (g) { elv.classList.remove('ytm5-pop-in'); void elv.offsetWidth; elv.classList.add('ytm5-pop-in'); }
+    }
+    cTotal.textContent = K.scorer && K.scorer.st.n ? K.scorer.total().toFixed(2) : '—';
   }
   function onMic(d) {
     if (!K.on) return;
@@ -1855,7 +1974,7 @@
     const voiced = d.f0 > 0 && d.conf > 0.5 && d.rms > 0.006;
     const m = { t, midi: voiced ? PZ.hzToMidi(d.f0) : 0, d: null, ref: undefined };
     K.micHist.push(m);
-    if (voiced) K.pending.push(m);
+    if (voiced) { K.pending.push(m); K.lastVoiced = Date.now(); }
   }
   async function micConnect() {
     K.mic = 'starting'; K.micErr = ''; renderKaraokeSettings();
@@ -1888,6 +2007,7 @@
       title: K.songTitle, artist: K.songArtist,
       detect: Math.round(100 * K.stats.detectRate()),
       match: st.both >= 30 ? Math.round(100 * K.stats.matchRate()) : null,
+      score: K.scorer && K.scorer.st.n >= 3 ? Math.round(K.scorer.total() * 100) / 100 : null,
       sang: Math.round(st.micFrames * 0.032), at: Date.now(),
     };
     K.log = [e].concat(K.log).slice(0, 20);
@@ -1913,18 +2033,30 @@
     for (const e of K.log) {
       const r = el('div', 'ytm5-klog-row');
       const name = el('span', 'ytm5-klog-name', e.title + (e.artist ? ' · ' + e.artist : ''));
-      const val = el('span', 'ytm5-klog-val', T('검출 {a}% · 일치 {b}', { a: e.detect, b: e.match == null ? '—' : e.match + '%' }) + ` · ${Math.floor(e.sang / 60)}:${String(e.sang % 60).padStart(2, '0')}`);
+      const val = el('span', 'ytm5-klog-val', (e.score != null ? T('종합 {s}', { s: e.score.toFixed(2) }) + ' · ' : '') + T('검출 {a}% · 일치 {b}', { a: e.detect, b: e.match == null ? '—' : e.match + '%' }) + ` · ${Math.floor(e.sang / 60)}:${String(e.sang % 60).padStart(2, '0')}`);
       r.append(name, val);
       kLogBox.append(r);
     }
   }
-  // 그래프: 오른쪽 세로선 = 지금. 회색 띠 = 원곡 멜로디, 색 선 = 내 음 (초록 ±1반음, 노랑 ±2.5반음, 빨강 그 밖, 흰색 = 비교 전)
+  // ---------- 그래프 그리기 ----------
+  const MATCH = '#41e6d9', NEAR = '#ffd166', OFF = '#ff6b6b';
+  function kRefNotes(now, t0, t1) {
+    // 이번에 뽑은 음표(지금 만드는 중인 음 포함) + 이번에 아직 안 지나간 구간의 저장된 음표
+    const live = K.notes ? K.notes.notes.filter((n) => n.t1 > t0 && n.t0 < t1) : [];
+    const open = K.notes && K.notes.current();
+    if (open) live.push(open);
+    const covered = (n) => K.cov.some(([a, b]) => n.t0 < b + 0.1 && n.t1 > a - 0.1);
+    const cached = K.cache.filter((n) => n.t1 > t0 && n.t0 < t1 && !covered(n));
+    return { live, cached };
+  }
   function kDraw() {
     K.lastDraw = Date.now();
     if (!K.on) return;
     const win = kCanvas.ownerDocument.defaultView || window;
     try { win.requestAnimationFrame(() => { if (K.on) kDraw(); }); } catch (e) { /* 창 닫힘 */ }
-    const w = kLane.clientWidth, h = kLane.clientHeight;
+    kTitle.textContent = (S.track && S.track.title) || '';
+    kArtist.textContent = (S.track && S.track.artist) || '';
+    const w = kWrap.clientWidth, h = kWrap.clientHeight;
     if (!w || !h) return;
     const dpr = win.devicePixelRatio || 1;
     if (kCanvas.width !== Math.round(w * dpr) || kCanvas.height !== Math.round(h * dpr)) { kCanvas.width = Math.round(w * dpr); kCanvas.height = Math.round(h * dpr); }
@@ -1932,70 +2064,75 @@
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     const fg = (win.getComputedStyle(root).getPropertyValue('--ytm5-fg') || '255, 255, 255').trim();
-    const now = songTime(), span = 6, ahead = 0.4, t0 = now - span;
-    const X = (t) => ((t - t0) / (span + ahead)) * w;
-    // 가운데 음 높이: 최근 원곡 멜로디(없으면 내 음)의 중앙값을 천천히 따라감
-    const rec = K.melHist.filter((m) => m.midi && m.t > now - 8).map((m) => m.midi);
-    const mine = K.micHist.filter((m) => m.midi && m.t > now - 4).map((m) => m.midi);
-    const pool = rec.length > 5 ? rec : mine;
-    if (pool.length) { const sorted = pool.slice().sort((a, b) => a - b); const med = sorted[sorted.length >> 1]; K.center += (med - K.center) * 0.08; }
-    const range = 9;
-    const Y = (m) => h / 2 - ((m - K.center) / range) * (h / 2 - 8);
-    // 눈금 (반음마다, C는 진하게 + 이름)
-    g.lineWidth = 1;
-    g.font = '10px system-ui, sans-serif';
-    for (let m = Math.ceil(K.center - range); m <= Math.floor(K.center + range); m++) {
+    const now = songTime();
+    const gut = 34, past = 5, ahead = 4.5;
+    const nowX = gut + (w - gut) * (past / (past + ahead));
+    const X = (t) => gut + ((t - (now - past)) / (past + ahead)) * (w - gut);
+    const ref = kRefNotes(now, now - past - 0.5, now + ahead + 0.5);
+    const allRef = ref.live.concat(ref.cached);
+    // 가운데 음 높이: 화면 안 음표(없으면 내 음)의 중앙값을 천천히 따라감
+    const pool = allRef.length ? allRef.map((n) => n.midi) : K.micHist.filter((m) => m.midi && m.t > now - 4).map((m) => m.midi);
+    if (pool.length) { const s2 = pool.slice().sort((a, b) => a - b); const med = s2[s2.length >> 1]; K.center += (med - K.center) * 0.06; }
+    const span = h >= 170 ? 24 : h >= 120 ? 18 : 13;
+    const semi = (h - 12) / span;
+    const Y = (m) => h / 2 - (m - K.center) * semi;
+    // 눈금: 반음마다 옅게, 3반음마다(C·D#·F#·A) 이름
+    g.font = '10.5px system-ui, sans-serif';
+    g.textBaseline = 'middle';
+    for (let m = Math.ceil(K.center - span / 2); m <= Math.floor(K.center + span / 2); m++) {
       const y = Math.round(Y(m)) + 0.5;
-      const isC = ((m % 12) + 12) % 12 === 0;
-      g.strokeStyle = `rgba(${fg}, ${isC ? 0.16 : 0.05})`;
-      g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
-      if (isC) { g.fillStyle = `rgba(${fg}, 0.45)`; g.fillText(PZ.noteName(m), 4, y - 2); }
+      const lab = ((m % 3) + 3) % 3 === 0;
+      g.strokeStyle = `rgba(${fg}, ${lab ? 0.13 : 0.05})`;
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(gut, y); g.lineTo(w, y); g.stroke();
+      if (lab && y > 6 && y < h - 6) { g.fillStyle = `rgba(${fg}, 0.6)`; g.fillText(PZ.noteName(m), 2, y); }
     }
-    // 원곡 멜로디 (굵은 띠)
-    const band = Math.max(4, ((h / 2 - 8) / range) * 0.85);
-    g.lineCap = 'round';
-    g.lineWidth = band;
-    g.strokeStyle = `rgba(${fg}, 0.32)`;
-    g.beginPath();
-    let prev = null;
-    for (const m of K.melHist) {
-      if (m.t < t0 - 0.1) continue;
-      if (m.midi && prev && prev.midi && m.t - prev.t < 0.1 && Math.abs(m.midi - prev.midi) < 1.5) { g.lineTo(X(m.t), Y(m.midi)); }
-      else if (m.midi) { g.moveTo(X(m.t), Y(m.midi)); g.lineTo(X(m.t) + 0.1, Y(m.midi)); }
-      prev = m;
-    }
-    g.stroke();
-    // 내 음 (옥타브를 원곡에 맞춰 옮겨 그림)
-    g.lineWidth = 3;
-    prev = null;
-    let last = null;
+    // 원곡 음표 (네모)
+    const rh = Math.max(5, semi * 0.95);
+    const rect = (n, a) => {
+      const x0 = Math.max(gut, X(n.t0)), x1 = Math.min(w, X(n.t1));
+      if (x1 <= x0) return;
+      g.fillStyle = `rgba(${fg}, ${a})`;
+      g.fillRect(x0, Y(n.midi) - rh / 2, x1 - x0, rh);
+    };
+    for (const n of ref.cached) rect(n, n.t0 > now ? 0.5 : 0.32);
+    for (const n of ref.live) rect(n, 0.55);
+    root.dataset.kahead = String(ref.cached.filter((n) => n.t0 > now).length); // 앞으로 나올 음표 수 (테스트용)
+    // 내 음 (선): 초록 = ±1반음, 노랑 = ±2.5반음, 빨강 = 그 밖, 흰색 = 아직 비교 전
+    g.lineWidth = 2.5; g.lineCap = 'round'; g.lineJoin = 'round';
+    let prev = null, last = null;
     for (const m of K.micHist) {
-      if (m.t < t0 - 0.1 || !m.midi) { prev = null; continue; }
-      const ref = m.ref || melAt(m.t) || (prev && prev.y0) || K.center;
-      const y = Y(PZ.foldNear(m.midi, ref));
-      const col = m.d == null ? `rgba(${fg}, 0.85)` : Math.abs(m.d) <= 1 ? '#3ddc84' : Math.abs(m.d) <= 2.5 ? '#ffc94d' : '#ff6b6b';
-      if (prev && m.t - prev.t < 0.1 && Math.abs(y - prev.y) < h / 4) {
-        g.strokeStyle = col; g.beginPath(); g.moveTo(X(prev.t), prev.y); g.lineTo(X(m.t), y); g.stroke();
+      if (m.t < now - past - 0.1 || !m.midi) { prev = null; continue; }
+      const rm = m.ref || melAt(m.t) || (prev && prev.rm) || K.center;
+      const y = Y(PZ.foldNear(m.midi, rm));
+      const col = m.d == null ? `rgba(${fg}, 0.92)` : Math.abs(m.d) <= 1 ? MATCH : Math.abs(m.d) <= 2.5 ? NEAR : OFF;
+      if (prev && m.t - prev.t < 0.1 && Math.abs(y - prev.y) < h / 3) {
+        g.strokeStyle = col; g.shadowColor = col; g.shadowBlur = 6;
+        g.beginPath(); g.moveTo(X(prev.t), prev.y); g.lineTo(X(m.t), y); g.stroke();
       }
-      prev = { t: m.t, y, y0: ref };
+      prev = { t: m.t, y, rm };
       last = m;
     }
-    if (last && now - last.t < 0.3) { g.fillStyle = `rgba(${fg}, 0.95)`; g.beginPath(); g.arc(X(last.t), prev.y, 4, 0, Math.PI * 2); g.fill(); }
-    // 지금 선 + 마이크 크기
-    g.strokeStyle = `rgba(${fg}, 0.35)`; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(Math.round(X(now)) + 0.5, 0); g.lineTo(Math.round(X(now)) + 0.5, h); g.stroke();
+    g.shadowBlur = 0;
+    // 지금 선 (위쪽 동그라미) + 지금 내 음 점
+    g.strokeStyle = `rgba(${fg}, 0.85)`; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(Math.round(nowX) + 0.5, 6); g.lineTo(Math.round(nowX) + 0.5, h); g.stroke();
+    g.fillStyle = `rgba(${fg}, 0.95)`;
+    g.beginPath(); g.arc(nowX, 5, 4, 0, Math.PI * 2); g.fill();
+    if (last && now - last.t < 0.35 && prev) { g.beginPath(); g.arc(nowX, prev.y, 5, 0, Math.PI * 2); g.fill(); }
+    // 마이크 크기 (오른쪽 끝 막대)
     if (K.mic === 'on') {
       const lv = Math.min(1, Math.sqrt((K.micLevel || 0) / 0.2));
-      g.fillStyle = `rgba(${fg}, 0.12)`; g.fillRect(w - 6, 4, 3, h - 8);
-      g.fillStyle = lv > 0.05 ? '#3ddc84' : `rgba(${fg}, 0.3)`; g.fillRect(w - 6, h - 4 - (h - 8) * lv, 3, (h - 8) * lv);
+      g.fillStyle = `rgba(${fg}, 0.12)`; g.fillRect(w - 4, 4, 3, h - 8);
+      g.fillStyle = lv > 0.05 ? MATCH : `rgba(${fg}, 0.3)`; g.fillRect(w - 4, h - 4 - (h - 8) * lv, 3, (h - 8) * lv);
     }
     // 글자
-    const st = K.stats ? K.stats.s : null;
-    kStat.textContent = st && st.vocalFrames > 10
-      ? T('원곡 멜로디 {a}% · 음정 일치 {b}', { a: Math.round(100 * K.stats.detectRate()), b: st.both >= 10 ? Math.round(100 * K.stats.matchRate()) + '%' : '—' })
-      : T('노래방 모드 (시험판)');
-    const lastMel = [...K.melHist].reverse().find((m) => m.midi && now - m.t < 1);
-    kNote.textContent = (last && now - last.t < 0.4 ? T('나') + ' ' + PZ.noteName(last.midi) : '') + (lastMel ? '  ·  ' + T('원곡') + ' ' + PZ.noteName(lastMel.midi) : '');
+    const v = getVideo();
+    const singing = K.mic === 'on' && v && !v.paused && Date.now() - (K.lastVoiced || 0) < 1500;
+    kStatus.textContent = K.mic !== 'on' ? T('마이크 연결 안 됨') : T(singing ? '측정 중' : '측정 대기');
+    kStatus.classList.toggle('ytm5-on', !!singing);
+    kMyNote.textContent = last && now - last.t < 0.5 ? PZ.noteName(last.midi) : '—';
+    kHint.textContent = K.cache.length ? '' : T('처음 부르는 곡은 앞으로 나올 음표가 다음 재생부터 보여요');
     let msg = '';
     if (MX.state === 'wait') msg = T('YouTube Music 화면을 한 번 누르면 시작돼요');
     else if (MX.state === 'error') msg = T('이 페이지에서는 소리를 분석할 수 없어요');
@@ -2004,6 +2141,7 @@
     else if (K.mic === 'starting') msg = T('마이크 연결 중…');
     kMsg.textContent = msg;
   }
+  window.addEventListener('pagehide', () => { if (K.on) kSaveCache(); });
 
   // 언어가 바뀌면 고정 글자와 화면을 다시 씀
   I18N.init(() => { applyStaticLang(); renderSettings(); render(); queueFit(true); }).then(() => { applyStaticLang(); render(); });

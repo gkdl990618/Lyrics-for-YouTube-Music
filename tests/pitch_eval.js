@@ -113,7 +113,7 @@ function makeSong(seed, opt) {
   const rv = rms(voc), ra = (rms(acc.L) + rms(acc.R)) / 2;
   const ga = (rv / ra) * Math.pow(10, -opt.vocalDb / 20);
   for (let i = 0; i < n; i++) { L[i] = voc[i] * 0.7 + acc.L[i] * ga; Rch[i] = voc[i] * 0.7 + acc.R[i] * ga; }
-  return { L, R: Rch, voc, gtMidi, gtAmp, phrases, n };
+  return { L, R: Rch, voc, gtMidi, gtAmp, phrases, n, notes };
 }
 
 // ---------- 원곡 멜로디 평가 (브라우저처럼 40ms마다 최근 8192개 표본으로 계산) ----------
@@ -188,6 +188,45 @@ const CONDS = [
   { name: '화음이 가운데(모노에 가까움)', vocalDb: 0, centerChords: true },
   { name: '가운데 아르페지오 추가(가장 어려움)', vocalDb: 0, centerArp: true },
 ];
+// ---------- 음표(네모) 평가: 원곡 멜로디 → 음표로 묶은 결과를 정답 음표와 비교 ----------
+// 맞은 음표 = 옥타브 무시 같은 음 + 시작 차이 0.15초 이내 (한 정답 음표에 한 번만)
+function evalNotes(song, params) {
+  const mel = P.makeMelody(params);
+  const nt = P.makeNotes();
+  const N = mel.fftSize;
+  for (let end = N; end < song.n; end += HOP) {
+    const tc = (end - N / 2) / SR;
+    const inVocal = song.phrases.some(([a, b]) => tc >= a - 0.2 && tc <= b + 0.2);
+    const o = mel.push(song.L, song.R, end - N, SR, inVocal, tc);
+    if (o) nt.push(o.t, o.midi);
+  }
+  nt.flush();
+  const est = nt.notes, gt = song.notes.filter((x) => x.t1 - x.t0 >= 0.2);
+  const used = new Set();
+  let hit = 0, onset = 0;
+  for (const e of est) {
+    const i = gt.findIndex((g, k) => !used.has(k) && Math.abs(g.t0 - e.t0) <= 0.15 && Math.abs(P.chromaDiff(e.midi, g.midi)) < 0.5);
+    if (i >= 0) { used.add(i); hit++; onset += Math.abs(gt[i].t0 - e.t0); }
+  }
+  return { est: est.length, gt: gt.length, hit, onset, notes: est };
+}
+// 채점 확인: 정답 음표 기준으로 (1) 원곡대로 부름 (2) 반음 틀림 (3) 0.25초 늦게 (4) 안 부름 → 점수
+function evalScoring(song) {
+  const gt = song.notes.filter((x) => x.t1 - x.t0 >= 0.2).map((x) => ({ t0: x.t0, t1: x.t1, midi: x.midi }));
+  const sing = (shift, late, octave, silent) => {
+    const mic = [];
+    for (let t = 0; t < song.n / SR; t += 0.032) {
+      const c = Math.round((t - late) * SR);
+      const on = c >= 0 && song.gtAmp[c] > 0.3;
+      mic.push({ t, midi: on && !silent ? song.gtMidi[c] + shift - 12 * octave : 0 });
+    }
+    const sc = P.makeScorer();
+    for (const n of gt) sc.add(n, mic);
+    return sc;
+  };
+  return { good: sing(0, 0, 1), semitone: sing(1.5, 0, 1), late: sing(0, 0.25, 0), silent: sing(0, 0, 0, true) };
+}
+
 function wav(chans, sr) { // Float32 채널들 → 16bit WAV 버퍼
   const n = chans[0].length, nc = chans.length, b = Buffer.alloc(44 + n * nc * 2);
   b.write('RIFF', 0); b.writeUInt32LE(36 + n * nc * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12);
@@ -199,7 +238,7 @@ function wav(chans, sr) { // Float32 채널들 → 16bit WAV 버퍼
   for (let i = 0; i < n; i++) for (let c = 0; c < nc; c++) b.writeInt16LE(Math.round(chans[c][i] * k * 32767), 44 + (i * nc + c) * 2);
   return b;
 }
-module.exports = { makeSong, evalMelody, evalMic, CONDS, pct, wav, SR };
+module.exports = { makeSong, evalMelody, evalMic, evalNotes, evalScoring, CONDS, pct, wav, SR };
 
 if (require.main === module) {
   const seeds = QUICK ? [1, 2] : [1, 2, 3, 4, 5, 6];
@@ -216,6 +255,18 @@ if (require.main === module) {
     rows.push([c.name, T]);
     console.log(`${c.name} | ${pct(T.estV, T.gtV)} | ${pct(T.hit, T.gtV)} | ${pct(T.chroma, T.gtV)} | ${pct(T.semi1, T.gtV)} | ${pct(T.fa, T.gtU)}`);
   }
+  console.log('\n[음표(네모)로 묶기] 맞은 음표 = 옥타브 무시 같은 음 + 시작 0.15초 이내');
+  console.log('조건 | 찾은 음표 중 맞은 비율 | 정답 음표 중 찾은 비율 | 시작 시각 평균 차이');
+  for (const c of [CONDS[0], CONDS[1], CONDS[2], CONDS[4]]) {
+    const T = { est: 0, gt: 0, hit: 0, onset: 0 };
+    for (const sd of seeds) for (const voice of ['female', 'male']) {
+      const r = evalNotes(makeSong(sd * 17 + (voice === 'male' ? 5 : 0), Object.assign({ dur: QUICK ? 20 : 30, voice }, c)));
+      for (const k in T) T[k] += r[k];
+    }
+    console.log(`${c.name} | ${pct(T.hit, T.est)} | ${pct(T.hit, T.gt)} | ${(1000 * T.onset / Math.max(1, T.hit)).toFixed(0)}ms`);
+  }
+  const sc = evalScoring(makeSong(11, { dur: 30, voice: 'female', vocalDb: 0 }));
+  console.log('\n[채점 확인] 정답 음표 기준 종합 점수: 원곡대로(한 옥타브 낮게) ' + sc.good.total().toFixed(1) + ' / 1.5반음 틀림 ' + sc.semitone.total().toFixed(1) + ' / 0.25초 늦게 ' + sc.late.total().toFixed(1) + ' / 안 부름 ' + sc.silent.total().toFixed(1));
   console.log('\n[마이크 목소리 음 높이 (YIN, 16kHz)] 방 울림 + 잡음');
   for (const nd of [-50, -35]) {
     const T = { gtV: 0, estV: 0, hit: 0, octave: 0, fa: 0, gtU: 0 };

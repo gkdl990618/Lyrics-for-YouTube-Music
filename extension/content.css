@@ -617,43 +617,64 @@
 .ytm5-sp-author.ytm5-egg { color: #ffd27a; transform: scale(1.08); }
 .ytm5-sp-link { color: #9cc7ff; cursor: pointer; text-decoration: underline; word-break: break-all; }
 
-/* ---------- 노래방 모드 (시험판): 음 높이 그래프 ---------- */
-.ytm5-klane {
-  display: none;
-  position: relative;
-  flex: none;
-  height: 96px;
-  border-radius: 12px;
-  background: rgba(var(--ytm5-fg), 0.07);
-  overflow: hidden;
+/* ---------- 노래방 모드 (시험판): 켜면 패널이 노래방 화면으로 바뀜 (배경·버튼은 그대로) ---------- */
+.ytm5-kbox { display: none; text-align: left; }
+.ytm5-kon .ytm5-kbox { display: flex; flex-direction: column; gap: 0.55em; margin: 0.2em 0 0.45em; }
+.ytm5-kon .ytm5-art { display: none !important; }
+.ytm5-kon .ytm5-track { visibility: hidden; }
+.ytm5-kon .ytm5-p2, .ytm5-kon .ytm5-n2 { display: none; }
+.ytm5-kon .ytm5-main { font-size: calc(0.92em * var(--ytm5-fs, 1)); }
+.ytm5-khead { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; min-width: 0; }
+.ytm5-ktitle { font-size: 1.75em; font-weight: 800; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ytm5-kartist { font-size: 1.05em; font-weight: 600; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 45%; }
+.ytm5-kcards { display: grid; grid-template-columns: 1fr 1fr 1.15fr; gap: 0.6em; }
+.ytm5-kcard {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5em;
+  padding: 0.5em 0.85em; border-radius: 10px; min-width: 0;
+  background: rgba(var(--ytm5-fg), 0.08); border: 1px solid rgba(var(--ytm5-fg), 0.2);
 }
-.ytm5-kon .ytm5-klane { display: block; }
-.ytm5-in-pip .ytm5-klane { height: clamp(64px, 24vh, 150px); }
-.ytm5-klane canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.ytm5-kstat, .ytm5-knote {
-  position: absolute;
-  top: 5px;
-  font-size: 11.5px;
-  opacity: 0.85;
-  pointer-events: none;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.ytm5-klab { font-size: 0.85em; opacity: 0.9; white-space: nowrap; }
+.ytm5-kval { font-size: 1.15em; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ytm5-ktotal .ytm5-kval { font-size: 1.6em; color: #5ef2e6; letter-spacing: 0; }
+.ytm5-g-perfect { color: #8fe9ff; } .ytm5-g-great { color: #7cf29a; } .ytm5-g-good { color: #ffd166; } .ytm5-g-miss { color: #ff8a8a; }
+.ytm5-pop-in { animation: ytm5-pop 0.35s ease-out; }
+@keyframes ytm5-pop { from { transform: scale(1.25); } to { transform: scale(1); } }
+.ytm5-kpanel {
+  display: flex; flex-direction: column; gap: 0.35em;
+  padding: 0.6em 0.75em 0.5em; border-radius: 12px;
+  background: rgba(var(--ytm5-fg), 0.06); border: 1px solid rgba(var(--ytm5-fg), 0.16);
 }
-.ytm5-kstat { left: 30px; }
-.ytm5-knote { right: 14px; }
+.ytm5-kphead { display: flex; align-items: center; justify-content: space-between; font-size: 0.9em; font-weight: 700; }
+.ytm5-kpright { display: flex; align-items: baseline; gap: 1.2em; }
+.ytm5-kstatus { font-weight: 600; opacity: 0.75; }
+.ytm5-kstatus.ytm5-on { color: #5ef2e6; opacity: 1; }
+.ytm5-kmynote { font-size: 1.2em; font-weight: 800; min-width: 2.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.ytm5-kwrap { position: relative; height: 190px; }
+.ytm5-kwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ytm5-kmsg {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 0 14px;
-  font-size: 12.5px;
-  pointer-events: none;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 0 14px; font-size: 0.9em; pointer-events: none; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
 }
 .ytm5-kmsg:empty { display: none; }
+.ytm5-klegend { display: flex; align-items: center; gap: 1.2em; font-size: 0.78em; opacity: 0.9; min-width: 0; }
+.ytm5-klg { display: inline-flex; align-items: center; gap: 0.45em; white-space: nowrap; }
+.ytm5-klg i { display: inline-block; }
+.ytm5-sw-note { width: 1.4em; height: 0.6em; border-radius: 2px; background: rgba(var(--ytm5-fg), 0.55); }
+.ytm5-sw-line { width: 1.4em; height: 3px; border-radius: 2px; background: #41e6d9; box-shadow: 0 0 5px #41e6d9; }
+.ytm5-khint { margin-left: auto; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* 좁은 창 */
+.ytm5-w3 .ytm5-kcards { gap: 0.4em; }
+.ytm5-w3 .ytm5-kcard { padding: 0.4em 0.6em; }
+.ytm5-w3 .ytm5-khint, .ytm5-w4 .ytm5-klegend { display: none; }
+.ytm5-w4 .ytm5-klab { display: none; }
+.ytm5-w4 .ytm5-kcard { justify-content: center; }
+/* PIP: 노래방 화면이 창 높이를 채우고, 그래프가 남는 공간을 씀 */
+.ytm5-in-pip.ytm5-kon .ytm5-main { position: relative; display: flex; flex-direction: column; height: 100%; font-size: clamp(10px, calc(min(4.2cqh, 2.7cqw) * var(--ytm5-fs, 1)), 17px); }
+.ytm5-in-pip.ytm5-kon .ytm5-top { align-items: stretch; }
+.ytm5-in-pip.ytm5-kon .ytm5-kbox { flex: 1 0 auto; }
+.ytm5-in-pip.ytm5-kon .ytm5-kpanel { flex: 1 0 auto; }
+.ytm5-in-pip.ytm5-kon .ytm5-kwrap { flex: 1 0 64px; height: auto; }
+.ytm5-in-pip.ytm5-kon .ytm5-body { flex: none; }
 .ytm5-klog { display: flex; flex-direction: column; gap: 2px; max-width: 560px; }
 .ytm5-klog-row { display: flex; gap: 12px; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 .ytm5-klog-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
